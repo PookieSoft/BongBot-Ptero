@@ -100,22 +100,6 @@ private pollUntilStateChange(...): Promise<void> {
 
 ## 2. Performance Bottlenecks
 
-### 2.1 Inefficient Server Lookup by Name
-
-**Location**: `update_server.ts`
-**Severity**: MEDIUM
-
-```typescript
-const existingServers = this.db.getServersByUserId(userId);
-const existingServer = existingServers.find((s) => s.serverName === serverName);
-```
-
-Fetches all servers for a user to check if one specific name exists — O(n) DB read + O(n) in-memory scan instead of a targeted query.
-
-**Fix:** Add a `getServerByName(userId, serverName)` method to `Database`.
-
----
-
 ### 2.2 Synchronous Crypto Operations on Every DB Read
 
 **Location**: `database.ts`
@@ -226,7 +210,7 @@ if (result.status === 'fulfilled') { ... }
 **Location**: `databasePool.ts`, `index.ts`
 **Severity**: MEDIUM
 
-No `SIGTERM` / `SIGINT` handlers are registered. When the container stops, better-sqlite3 may not flush WAL writes and active Discord collectors are never cleaned up.
+No `SIGTERM` / `SIGINT` handlers are registered. When the container stops, the SQLite connection may not flush WAL writes and active Discord collectors are never cleaned up.
 
 **Fix:**
 

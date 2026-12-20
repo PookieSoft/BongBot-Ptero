@@ -57,8 +57,8 @@ BongBot-Ptero is a Discord.js-based bot built with TypeScript that provides Pter
 #### Data Access Layer (Database)
 
 - **Database** (`database.ts`): SQLite wrapper
-    - Wraps better-sqlite3 for synchronous database operations
-    - Methods: addServer, deleteServer, updateServer, getServerById, getServersByUserId
+    - Wraps Node's built-in `node:sqlite` (`DatabaseSync`) for synchronous database operations
+    - Methods: addServer, deleteServer, updateServer, getServerById, getServerByName, getServersByUserId
     - Encrypts API keys using AES-256-GCM with random IV and auth tag
     - Parameterized SQL statements
 
@@ -156,7 +156,7 @@ BongBot-Ptero is a Discord.js-based bot built with TypeScript that provides Pter
 
 **Location**: `database.ts`
 
-**Issue**: Uses better-sqlite3 (synchronous) which blocks the event loop during DB operations.
+**Issue**: Uses `node:sqlite`'s `DatabaseSync`, which blocks the event loop during DB operations.
 
 **Consequences**: Acceptable for small datasets, but limits scalability under load.
 
@@ -205,7 +205,7 @@ class ComponentIdParser {
 
 - **Framework**: Vitest with native ESM and TypeScript support
 - **HTTP Mocking**: MSW (Mock Service Worker)
-- **Database Mocking**: Vitest mocks for better-sqlite3
+- **Database**: `tests/helpers/database.test.ts` runs against a real temporary SQLite file through `node:sqlite`; command tests mock the `Database` class
 - **Test Structure**:
     - `tests/setup.ts`: Global MSW lifecycle
     - `tests/mocks/`: Handlers and server definitions

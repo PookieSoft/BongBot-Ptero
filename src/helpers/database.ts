@@ -1,4 +1,4 @@
-import BetterSqlite3 from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import path from 'path';
 import crypto from 'crypto';
 
@@ -12,12 +12,12 @@ export interface PterodactylServer {
 export type StoredPterodactylServer = PterodactylServer & { id: number };
 
 export default class Database {
-    private db: BetterSqlite3.Database;
+    private db: DatabaseSync;
     private dbPath: string;
 
     constructor(dbFileName: string) {
         this.dbPath = path.join(process.cwd(), 'data', dbFileName);
-        this.db = new BetterSqlite3(this.dbPath);
+        this.db = new DatabaseSync(this.dbPath);
         this.initialize();
     }
 
@@ -52,7 +52,7 @@ export default class Database {
         `);
         const encrypted = this.encryptApiKey(server.apiKey);
         const result = stmt.run(server.userId, server.serverName, server.serverUrl, encrypted);
-        return result.lastInsertRowid as number;
+        return Number(result.lastInsertRowid);
     }
 
     deleteServer(userId: string, serverName: string): void {
@@ -115,10 +115,20 @@ export default class Database {
         return server;
     }
 
+    getServerByName(userId: string, serverName: string): StoredPterodactylServer | undefined {
+        const stmt = this.db.prepare('SELECT * FROM pterodactyl_servers WHERE userId = ? AND serverName = ?');
+        const server = stmt.get(userId, serverName) as StoredPterodactylServer | undefined;
+        if (!server) {
+            return server;
+        }
+        server.apiKey = this.decryptApiKey(server.apiKey);
+        return server;
+    }
+
     // TODO: [BUGS 2.2] Decrypts all API keys eagerly on every query — consider deferring decryption until the key is needed
     getServersByUserId(userId: string): StoredPterodactylServer[] {
         const stmt = this.db.prepare('SELECT * FROM pterodactyl_servers WHERE userId = ?');
-        let servers = stmt.all(userId) as StoredPterodactylServer[];
+        let servers = stmt.all(userId) as unknown as StoredPterodactylServer[];
         servers = servers.map((server) => {
             server.apiKey = this.decryptApiKey(server.apiKey);
             return server;
