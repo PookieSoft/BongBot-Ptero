@@ -1,371 +1,275 @@
-import { vi } from 'vitest';
-import path from 'path';
-import crypto from 'crypto';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { DatabaseSync } from 'node:sqlite';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
-// Set ENCRYPTION_KEY for tests (32 bytes = 64 hex chars)
-process.env.ENCRYPTION_KEY = 'a'.repeat(64);
-
-// Helper to encrypt API keys for mock data
-function encryptApiKey(plaintext: string): string {
-    const key = Buffer.from(process.env.ENCRYPTION_KEY!, 'hex');
-    const iv = crypto.randomBytes(16);
-    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-    let encrypted = cipher.update(plaintext, 'utf8', 'hex');
-    encrypted += cipher.final('hex');
-    const authTag = cipher.getAuthTag();
-    return iv.toString('hex') + ':' + authTag.toString('hex') + ':' + encrypted;
-}
-
-// Mock better-sqlite3
-const mockExec = vi.fn();
-const mockPrepare = vi.fn();
-const mockRun = vi.fn();
-const mockGet = vi.fn();
-const mockAll = vi.fn();
-const mockClose = vi.fn();
-
-const mockDatabase = vi.fn().mockImplementation(function MockDatabase() {
-    return {
-        exec: mockExec,
-        prepare: mockPrepare,
-        close: mockClose,
-    };
-});
-
-vi.mock('better-sqlite3', () => ({
-    default: mockDatabase,
-}));
-
-// Import after mocking
+// tests/setup.ts mocks fs (which also covers node:fs), so take the real one for the temp folder
+const { mkdirSync, mkdtempSync, rmSync, existsSync } = await vi.importActual<typeof import('node:fs')>('node:fs');
 const { default: Database } = await import('../../src/helpers/database.js');
 
+const TEST_DB_FILE = 'test-pterodactyl.db';
+const SERVER = {
+    userId: 'user123',
+    serverName: 'Test Server',
+    serverUrl: 'https://panel.example.com',
+    apiKey: 'test-api-key',
+};
+
+let tempDir: string;
+let db: InstanceType<typeof Database>;
+
 describe('Database class', () => {
-    let db: InstanceType<typeof Database>;
-    const testDbPath = 'test-pterodactyl.db';
-
     beforeEach(() => {
-        vi.clearAllMocks();
-
-        // Setup prepare to return chainable methods
-        mockPrepare.mockReturnValue({
-            run: mockRun,
-            get: mockGet,
-            all: mockAll,
-        });
-
-        // Default run result
-        mockRun.mockReturnValue({
-            lastInsertRowid: 1,
-            changes: 1,
-        });
+        process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+        tempDir = mkdtempSync(path.join(tmpdir(), 'ptero-db-'));
+        mkdirSync(path.join(tempDir, 'data'));
+        vi.spyOn(process, 'cwd').mockReturnValue(tempDir);
+        db = new Database(TEST_DB_FILE);
     });
 
     afterEach(() => {
-        if (db) {
-            db.close();
-        }
+        db.close();
+        vi.restoreAllMocks();
+        rmSync(tempDir, { recursive: true, force: true });
     });
 
     describe('constructor', () => {
-        it('should create a database instance with correct path', () => {
-            db = new Database(testDbPath);
-
-            const expectedPath = path.join(process.cwd(), 'data', testDbPath);
-            expect(mockDatabase).toHaveBeenCalledWith(expectedPath);
+        it('should create the database file under the data folder of the working directory', () => {
+            expect(existsSync(path.join(tempDir, 'data', TEST_DB_FILE))).toBe(true);
         });
 
-        it('should call initialize and create table', () => {
-            db = new Database(testDbPath);
+        it('should create the pterodactyl_servers table', () => {
+            const table = readRaw('SELECT name FROM sqlite_master WHERE type = ? AND name = ?', [
+                'table',
+                'pterodactyl_servers',
+            ]);
 
-            expect(mockExec).toHaveBeenCalledWith(
-                expect.stringContaining('CREATE TABLE IF NOT EXISTS pterodactyl_servers')
-            );
+            expect(table).toEqual([{ name: 'pterodactyl_servers' }]);
+        });
+
+        it('should keep existing rows when reopening the same file', () => {
+            db.addServer(SERVER);
+            db.close();
+
+            db = new Database(TEST_DB_FILE);
+
+            expect(db.getServersByUserId(SERVER.userId)).toHaveLength(1);
         });
     });
 
     describe('addServer', () => {
-        beforeEach(() => {
-            db = new Database(testDbPath);
-            vi.clearAllMocks();
+        it('should insert the server and return its new id', () => {
+            const id = db.addServer(SERVER);
+
+            expect(id).toBe(1);
+            expect(db.getServerById(id)).toMatchObject({ id, ...SERVER });
         });
 
-        it('should successfully add a new server', () => {
-            mockGet.mockReturnValueOnce(undefined); // No existing server
-            mockRun.mockReturnValueOnce({ lastInsertRowid: 42, changes: 1 });
+        it('should store the API key encrypted rather than in plain text', () => {
+            const id = db.addServer(SERVER);
 
-            const server = {
-                userId: 'user123',
-                serverName: 'Test Server',
-                serverUrl: 'https://panel.example.com',
-                apiKey: 'test-api-key',
-            };
+            const [row] = readRaw('SELECT apiKey FROM pterodactyl_servers WHERE id = ?', [id]);
 
-            const result = db.addServer(server);
+            expect(row.apiKey).not.toBe(SERVER.apiKey);
+            expect(String(row.apiKey).split(':')).toHaveLength(3);
+        });
 
-            expect(mockPrepare).toHaveBeenCalledTimes(2); // Check + Insert
-            expect(mockGet).toHaveBeenCalledWith(server.userId, server.serverUrl, server.serverName);
-            expect(mockRun).toHaveBeenCalledWith(
-                server.userId,
-                server.serverName,
-                server.serverUrl,
-                expect.any(String) // encrypted API key
+        it('should return increasing ids for each new server', () => {
+            const first = db.addServer(SERVER);
+            const second = db.addServer({ ...SERVER, serverName: 'Second', serverUrl: 'https://two.example.com' });
+
+            expect(second).toBe(first + 1);
+        });
+
+        it('should throw when the user already has a server with the same name', () => {
+            db.addServer(SERVER);
+
+            expect(() => db.addServer({ ...SERVER, serverUrl: 'https://other.example.com' })).toThrow(
+                'This server is already registered for this user.'
             );
-            expect(result).toBe(42);
         });
 
-        it('should throw error when server already exists', () => {
-            mockGet.mockReturnValueOnce({ id: 1 }); // Existing server
+        it('should throw when the user already has a server with the same URL', () => {
+            db.addServer(SERVER);
 
-            const server = {
-                userId: 'user123',
-                serverName: 'Test Server',
-                serverUrl: 'https://panel.example.com',
-                apiKey: 'test-api-key',
-            };
-
-            expect(() => db.addServer(server)).toThrow('This server is already registered for this user.');
+            expect(() => db.addServer({ ...SERVER, serverName: 'Other Name' })).toThrow(
+                'This server is already registered for this user.'
+            );
         });
 
-        it('should handle different server URLs for same user', () => {
-            mockGet.mockReturnValueOnce(undefined); // No existing server
-            mockRun.mockReturnValueOnce({ lastInsertRowid: 5, changes: 1 });
+        it('should allow a different user to register the same name and URL', () => {
+            db.addServer(SERVER);
 
-            const server = {
-                userId: 'user123',
-                serverName: 'Another Server',
-                serverUrl: 'https://another-panel.example.com',
-                apiKey: 'another-api-key',
-            };
-
-            const result = db.addServer(server);
-
-            expect(result).toBe(5);
+            expect(() => db.addServer({ ...SERVER, userId: 'user456' })).not.toThrow();
         });
     });
 
     describe('getServerById', () => {
-        beforeEach(() => {
-            db = new Database(testDbPath);
-            vi.clearAllMocks();
+        it('should return the server with its API key decrypted', () => {
+            const id = db.addServer(SERVER);
+
+            expect(db.getServerById(id)).toEqual({ id, ...SERVER, createdAt: expect.any(String) });
         });
 
-        it('should return a server by id with decrypted API key', () => {
-            const plainApiKey = 'test-api-key';
-            const encryptedApiKey = encryptApiKey(plainApiKey);
-            const mockServer = {
-                id: 1,
-                userId: 'user123',
-                serverName: 'Test Server',
-                serverUrl: 'https://panel.example.com',
-                apiKey: encryptedApiKey,
-            };
-
-            mockGet.mockReturnValueOnce(mockServer);
-
-            const result = db.getServerById(1);
-
-            expect(mockPrepare).toHaveBeenCalledWith('SELECT * FROM pterodactyl_servers WHERE id = ?');
-            expect(mockGet).toHaveBeenCalledWith(1);
-            expect(result).toEqual({
-                ...mockServer,
-                apiKey: plainApiKey,
-            });
-        });
-
-        it('should return undefined when server not found', () => {
-            mockGet.mockReturnValueOnce(undefined);
-
-            const result = db.getServerById(999);
-
-            expect(result).toBeUndefined();
+        it('should return undefined when no server has that id', () => {
+            expect(db.getServerById(999)).toBeUndefined();
         });
     });
 
     describe('getServersByUserId', () => {
-        beforeEach(() => {
-            db = new Database(testDbPath);
-            vi.clearAllMocks();
-        });
+        it('should return every server for the user with decrypted API keys', () => {
+            db.addServer({ ...SERVER, serverName: 'Server 1', serverUrl: 'https://one.example.com', apiKey: 'key1' });
+            db.addServer({ ...SERVER, serverName: 'Server 2', serverUrl: 'https://two.example.com', apiKey: 'key2' });
 
-        it('should return all servers for a user with decrypted API keys', () => {
-            const encryptedKey1 = encryptApiKey('key1');
-            const encryptedKey2 = encryptApiKey('key2');
-            const mockServers = [
-                {
-                    id: 1,
-                    userId: 'user123',
-                    serverName: 'Server 1',
-                    serverUrl: 'https://panel1.example.com',
-                    apiKey: encryptedKey1,
-                },
-                {
-                    id: 2,
-                    userId: 'user123',
-                    serverName: 'Server 2',
-                    serverUrl: 'https://panel2.example.com',
-                    apiKey: encryptedKey2,
-                },
-            ];
+            const servers = db.getServersByUserId(SERVER.userId);
 
-            mockAll.mockReturnValueOnce(mockServers);
-
-            const result = db.getServersByUserId('user123');
-
-            expect(mockPrepare).toHaveBeenCalledWith('SELECT * FROM pterodactyl_servers WHERE userId = ?');
-            expect(mockAll).toHaveBeenCalledWith('user123');
-            expect(result).toEqual([
-                { ...mockServers[0], apiKey: 'key1' },
-                { ...mockServers[1], apiKey: 'key2' },
+            expect(servers.map((s) => [s.serverName, s.apiKey])).toEqual([
+                ['Server 1', 'key1'],
+                ['Server 2', 'key2'],
             ]);
         });
 
-        it('should return empty array when user has no servers', () => {
-            mockAll.mockReturnValueOnce([]);
+        it('should not return servers that belong to other users', () => {
+            db.addServer(SERVER);
+            db.addServer({ ...SERVER, userId: 'user456' });
 
-            const result = db.getServersByUserId('user999');
+            const servers = db.getServersByUserId(SERVER.userId);
 
-            expect(result).toEqual([]);
+            expect(servers).toHaveLength(1);
+            expect(servers[0].userId).toBe(SERVER.userId);
+        });
+
+        it('should return an empty array when the user has no servers', () => {
+            expect(db.getServersByUserId('user999')).toEqual([]);
         });
     });
 
     describe('updateServer', () => {
         beforeEach(() => {
-            db = new Database(testDbPath);
-            vi.clearAllMocks();
+            db.addServer(SERVER);
         });
 
-        it('should update server URL', () => {
-            mockGet.mockReturnValueOnce({ id: 1 }); // Server exists
+        it('should update the server URL', () => {
+            db.updateServer(SERVER.userId, SERVER.serverName, { serverUrl: 'https://new.example.com' });
 
-            db.updateServer('user123', 'Test Server', {
-                serverUrl: 'https://new-panel.example.com',
-            });
-
-            expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('SELECT id FROM pterodactyl_servers'));
-            expect(mockGet).toHaveBeenCalledWith('user123', 'Test Server');
-            expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('UPDATE pterodactyl_servers'));
-            expect(mockRun).toHaveBeenCalledWith('https://new-panel.example.com', 'user123', 'Test Server');
+            const [server] = db.getServersByUserId(SERVER.userId);
+            expect(server.serverUrl).toBe('https://new.example.com');
+            expect(server.apiKey).toBe(SERVER.apiKey);
         });
 
-        it('should update API key with encryption', () => {
-            mockGet.mockReturnValueOnce({ id: 1 }); // Server exists
+        it('should update the API key and keep it encrypted', () => {
+            db.updateServer(SERVER.userId, SERVER.serverName, { apiKey: 'new-api-key' });
 
-            db.updateServer('user123', 'Test Server', {
+            const [server] = db.getServersByUserId(SERVER.userId);
+            const [row] = readRaw('SELECT apiKey FROM pterodactyl_servers WHERE id = ?', [server.id]);
+            expect(server.apiKey).toBe('new-api-key');
+            expect(row.apiKey).not.toBe('new-api-key');
+        });
+
+        it('should update both the URL and the API key', () => {
+            db.updateServer(SERVER.userId, SERVER.serverName, {
+                serverUrl: 'https://new.example.com',
                 apiKey: 'new-api-key',
             });
 
-            expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('UPDATE pterodactyl_servers'));
-            expect(mockRun).toHaveBeenCalledWith(expect.any(String), 'user123', 'Test Server');
+            const [server] = db.getServersByUserId(SERVER.userId);
+            expect(server).toMatchObject({ serverUrl: 'https://new.example.com', apiKey: 'new-api-key' });
         });
 
-        it('should update both URL and API key', () => {
-            mockGet.mockReturnValueOnce({ id: 1 }); // Server exists
+        it("should not change another user's server with the same name", () => {
+            db.addServer({ ...SERVER, userId: 'user456' });
 
-            db.updateServer('user123', 'Test Server', {
-                serverUrl: 'https://new-panel.example.com',
-                apiKey: 'new-api-key',
-            });
+            db.updateServer(SERVER.userId, SERVER.serverName, { serverUrl: 'https://new.example.com' });
 
-            expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('UPDATE pterodactyl_servers'));
-            expect(mockRun).toHaveBeenCalledWith(
-                'https://new-panel.example.com',
-                expect.any(String),
-                'user123',
-                'Test Server'
+            expect(db.getServersByUserId('user456')[0].serverUrl).toBe(SERVER.serverUrl);
+        });
+
+        it('should throw when the user has no server with that name', () => {
+            expect(() => db.updateServer(SERVER.userId, 'Missing', { serverUrl: 'https://new.example.com' })).toThrow(
+                'Server "Missing" not found for this user.'
             );
         });
 
-        it('should throw error when server not found', () => {
-            mockGet.mockReturnValueOnce(undefined); // Server doesn't exist
-
-            expect(() => {
-                db.updateServer('user123', 'Test Server', {
-                    serverUrl: 'https://new-panel.example.com',
-                });
-            }).toThrow('Server "Test Server" not found for this user.');
-        });
-
-        it('should throw error when no fields provided', () => {
-            mockGet.mockReturnValueOnce({ id: 1 }); // Server exists
-
-            expect(() => {
-                db.updateServer('user123', 'Test Server', {});
-            }).toThrow('No fields to update. Please provide at least one field (server_url or api_key).');
+        it('should throw when no fields are given', () => {
+            expect(() => db.updateServer(SERVER.userId, SERVER.serverName, {})).toThrow(
+                'No fields to update. Please provide at least one field (server_url or api_key).'
+            );
         });
     });
 
     describe('deleteServer', () => {
-        beforeEach(() => {
-            db = new Database(testDbPath);
-            vi.clearAllMocks();
+        it('should remove the named server for the user', () => {
+            db.addServer(SERVER);
+
+            db.deleteServer(SERVER.userId, SERVER.serverName);
+
+            expect(db.getServersByUserId(SERVER.userId)).toEqual([]);
         });
 
-        it('should successfully delete a server', () => {
-            db.deleteServer('user123', 'Test Server');
+        it("should leave another user's server with the same name in place", () => {
+            db.addServer(SERVER);
+            db.addServer({ ...SERVER, userId: 'user456' });
 
-            expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM pterodactyl_servers'));
-            expect(mockRun).toHaveBeenCalledWith('user123', 'Test Server');
+            db.deleteServer(SERVER.userId, SERVER.serverName);
+
+            expect(db.getServersByUserId('user456')).toHaveLength(1);
         });
 
-        it('should handle deletion of non-existent server gracefully', () => {
-            db.deleteServer('user999', 'NonExistent Server');
+        it('should do nothing when the server does not exist', () => {
+            db.addServer(SERVER);
 
-            expect(mockPrepare).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM pterodactyl_servers'));
-            expect(mockRun).toHaveBeenCalledWith('user999', 'NonExistent Server');
+            expect(() => db.deleteServer('user999', 'NonExistent Server')).not.toThrow();
+            expect(db.getServersByUserId(SERVER.userId)).toHaveLength(1);
         });
     });
 
     describe('close', () => {
-        it('should close the database connection', () => {
-            db = new Database(testDbPath);
-            vi.clearAllMocks();
-
+        it('should close the connection so further queries fail', () => {
             db.close();
 
-            expect(mockClose).toHaveBeenCalledTimes(1);
+            expect(() => db.getServersByUserId(SERVER.userId)).toThrow();
+
+            db = new Database(TEST_DB_FILE);
         });
     });
 
     describe('decryption error handling', () => {
-        beforeEach(() => {
-            db = new Database(testDbPath);
-            vi.clearAllMocks();
-        });
+        it.each([
+            ['two parts', 'invalid:format'],
+            ['one part', 'onlyonepart'],
+            ['four parts', 'part1:part2:part3:part4'],
+        ])('should throw for ciphertext with %s', (_label, apiKey) => {
+            const id = insertRaw({ ...SERVER, apiKey });
 
-        it('should throw error for invalid ciphertext format (only 2 parts)', () => {
-            mockGet.mockReturnValueOnce({
-                id: 1,
-                userId: 'user123',
-                serverName: 'Test Server',
-                serverUrl: 'https://panel.example.com',
-                apiKey: 'invalid:format',
-            });
-
-            expect(() => db.getServerById(1)).toThrow('Invalid ciphertext format');
-        });
-
-        it('should throw error for ciphertext with 1 part', () => {
-            mockGet.mockReturnValueOnce({
-                id: 1,
-                userId: 'user123',
-                serverName: 'Test Server',
-                serverUrl: 'https://panel.example.com',
-                apiKey: 'onlyonepart',
-            });
-
-            expect(() => db.getServerById(1)).toThrow('Invalid ciphertext format');
-        });
-
-        it('should throw error for ciphertext with 4 parts', () => {
-            mockGet.mockReturnValueOnce({
-                id: 1,
-                userId: 'user123',
-                serverName: 'Test Server',
-                serverUrl: 'https://panel.example.com',
-                apiKey: 'part1:part2:part3:part4',
-            });
-
-            expect(() => db.getServerById(1)).toThrow('Invalid ciphertext format');
+            expect(() => db.getServerById(id)).toThrow('Invalid ciphertext format');
         });
     });
 });
+
+function openRaw(): DatabaseSync {
+    return new DatabaseSync(path.join(tempDir, 'data', TEST_DB_FILE));
+}
+
+function readRaw(sql: string, params: (string | number)[]): Record<string, unknown>[] {
+    const raw = openRaw();
+    try {
+        return raw
+            .prepare(sql)
+            .all(...params)
+            .map((row) => ({ ...row }));
+    } finally {
+        raw.close();
+    }
+}
+
+function insertRaw(server: typeof SERVER): number {
+    const raw = openRaw();
+    try {
+        const result = raw
+            .prepare('INSERT INTO pterodactyl_servers (userId, serverName, serverUrl, apiKey) VALUES (?, ?, ?, ?)')
+            .run(server.userId, server.serverName, server.serverUrl, server.apiKey);
+        return Number(result.lastInsertRowid);
+    } finally {
+        raw.close();
+    }
+}

@@ -5,12 +5,12 @@ Always refer to me as "My Liege" when responding, and ensure you speak like a 16
 
 ## Project Description
 
-A Discord bot built in TypeScript for managing Pterodactyl panel servers. It stores data in SQLite through `better-sqlite3`. It runs standalone (Node, in Docker) and is also published as a package that composite bots register. Shared infrastructure (helpers, loggers, config, responses) lives in the `@pookiesoft/bongbot-core` package.
+A Discord bot built in TypeScript for managing Pterodactyl panel servers. It stores data in SQLite through Node's built-in `node:sqlite`. It runs standalone (Node, in Docker) and is also published as a package that composite bots register. Shared infrastructure (helpers, loggers, config, responses) lives in the `@pookiesoft/bongbot-core` package.
 
 ## Tech Stack
 
 - Bot: TypeScript (Node)
-- Database: SQLite (`better-sqlite3`)
+- Database: SQLite (`node:sqlite`, built into Node)
 - Testing: Vitest (`@vitest/coverage-v8`) and MSW
 - Core Library: @pookiesoft/bongbot-core
 
@@ -133,7 +133,7 @@ Use this structure from now on whenever several commands work against one system
 
 Tests use **Vitest**. Configuration lives in `vitest.config.ts`.
 
-- `tests/setup.ts`: Global setup. Starts and resets the MSW server and mocks `better-sqlite3` and `fs`
+- `tests/setup.ts`: Global setup. Starts and resets the MSW server and mocks `fs`
 - `tests/mocks/server.ts`, `tests/mocks/handlers.ts`: Shared MSW server and handlers
 - For custom handlers, build a local `setupServer` in the test file
 - `tests/utils/command_test_utils.ts`: Helpers for command tests

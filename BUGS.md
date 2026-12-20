@@ -226,7 +226,7 @@ if (result.status === 'fulfilled') { ... }
 **Location**: `databasePool.ts`, `index.ts`
 **Severity**: MEDIUM
 
-No `SIGTERM` / `SIGINT` handlers are registered. When the container stops, better-sqlite3 may not flush WAL writes and active Discord collectors are never cleaned up.
+No `SIGTERM` / `SIGINT` handlers are registered. When the container stops, the SQLite connection may not flush WAL writes and active Discord collectors are never cleaned up.
 
 **Fix:**
 
