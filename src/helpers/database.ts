@@ -115,6 +115,16 @@ export default class Database {
         return server;
     }
 
+    getServerByName(userId: string, serverName: string): StoredPterodactylServer | undefined {
+        const stmt = this.db.prepare('SELECT * FROM pterodactyl_servers WHERE userId = ? AND serverName = ?');
+        const server = stmt.get(userId, serverName) as StoredPterodactylServer | undefined;
+        if (!server) {
+            return server;
+        }
+        server.apiKey = this.decryptApiKey(server.apiKey);
+        return server;
+    }
+
     // TODO: [BUGS 2.2] Decrypts all API keys eagerly on every query — consider deferring decryption until the key is needed
     getServersByUserId(userId: string): StoredPterodactylServer[] {
         const stmt = this.db.prepare('SELECT * FROM pterodactyl_servers WHERE userId = ?');

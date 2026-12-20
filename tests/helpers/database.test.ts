@@ -144,6 +144,37 @@ describe('Database class', () => {
         });
     });
 
+    describe('getServerByName', () => {
+        it("should return the user's server with that name and its API key decrypted", () => {
+            const id = db.addServer(SERVER);
+
+            expect(db.getServerByName(SERVER.userId, SERVER.serverName)).toEqual({
+                id,
+                ...SERVER,
+                createdAt: expect.any(String),
+            });
+        });
+
+        it('should return undefined when the user has no server with that name', () => {
+            db.addServer(SERVER);
+
+            expect(db.getServerByName(SERVER.userId, 'Missing')).toBeUndefined();
+        });
+
+        it("should not return another user's server with the same name", () => {
+            db.addServer({ ...SERVER, userId: 'user456' });
+
+            expect(db.getServerByName(SERVER.userId, SERVER.serverName)).toBeUndefined();
+        });
+
+        it("should not decrypt the user's other API keys", () => {
+            db.addServer(SERVER);
+            insertRaw({ ...SERVER, serverName: 'Broken', serverUrl: 'https://broken.example.com', apiKey: 'bad' });
+
+            expect(db.getServerByName(SERVER.userId, SERVER.serverName)?.apiKey).toBe(SERVER.apiKey);
+        });
+    });
+
     describe('updateServer', () => {
         beforeEach(() => {
             db.addServer(SERVER);
