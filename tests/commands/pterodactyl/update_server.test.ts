@@ -24,11 +24,13 @@ const server = setupServer(...handlers);
 // Mock Database
 const mockUpdateServer = vi.fn();
 const mockGetServersByUserId = vi.fn();
+const mockGetServerByName = vi.fn();
 const mockDbClose = vi.fn();
 
 const mockDb = {
     updateServer: mockUpdateServer,
     getServersByUserId: mockGetServersByUserId,
+    getServerByName: mockGetServerByName,
     close: mockDbClose,
 };
 
@@ -105,15 +107,13 @@ describe('update_server command', () => {
             ephemeral: true,
         });
 
-        mockGetServersByUserId.mockReturnValue([
-            {
-                id: 1,
-                userId: 'test-user-123',
-                serverName: 'Test Server',
-                serverUrl: existingServerUrl,
-                apiKey: 'existing-api-key',
-            },
-        ]);
+        mockGetServerByName.mockReturnValue({
+            id: 1,
+            userId: 'test-user-123',
+            serverName: 'Test Server',
+            serverUrl: existingServerUrl,
+            apiKey: 'existing-api-key',
+        });
     });
 
     describe('execute function', () => {
@@ -122,7 +122,8 @@ describe('update_server command', () => {
             if (!('content' in result)) {
                 fail('Expected result to have content, but it had embeds/files instead');
             }
-            expect(mockGetServersByUserId).toHaveBeenCalledWith('test-user-123');
+            expect(mockGetServerByName).toHaveBeenCalledWith('test-user-123', 'Test Server');
+            expect(mockGetServersByUserId).not.toHaveBeenCalled();
             expect(mockUpdateServer).toHaveBeenCalledWith('test-user-123', 'Test Server', {
                 serverUrl: testServerUrl,
             });
@@ -216,7 +217,7 @@ describe('update_server command', () => {
         });
 
         it('should handle server not found error', async () => {
-            mockGetServersByUserId.mockReturnValue([]);
+            mockGetServerByName.mockReturnValue(undefined);
 
             mockBuildError.mockReturnValue({
                 content: 'Error: Server not found',

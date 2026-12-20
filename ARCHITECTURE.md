@@ -58,7 +58,7 @@ BongBot-Ptero is a Discord.js-based bot built with TypeScript that provides Pter
 
 - **Database** (`database.ts`): SQLite wrapper
     - Wraps Node's built-in `node:sqlite` (`DatabaseSync`) for synchronous database operations
-    - Methods: addServer, deleteServer, updateServer, getServerById, getServersByUserId
+    - Methods: addServer, deleteServer, updateServer, getServerById, getServerByName, getServersByUserId
     - Encrypts API keys using AES-256-GCM with random IV and auth tag
     - Parameterized SQL statements
 
