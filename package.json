@@ -29,7 +29,7 @@
         "discord.js": "^14.26.3"
     },
     "devDependencies": {
-        "@pookiesoft/bongbot-core": "^1.6.43",
+        "@pookiesoft/bongbot-core": "^1.8.1",
         "@types/better-sqlite3": "^9.6.0",
         "@vitest/coverage-v8": "^5.0.0",
         "better-sqlite3": "^13.0.3",
