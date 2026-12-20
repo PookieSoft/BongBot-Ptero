@@ -63,7 +63,7 @@ describe('register_server command', () => {
     let mockClient: Partial<Client>;
 
     beforeAll(() => {
-        server.listen({ onUnhandledRequest: 'bypass' });
+        server.listen({ onUnhandledFrame: 'bypass' });
     });
 
     afterAll(() => {

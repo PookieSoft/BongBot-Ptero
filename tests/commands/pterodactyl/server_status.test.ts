@@ -94,9 +94,18 @@ const caller = new Caller();
 let serverStatusExecute: ServerStatus['execute'];
 let setupCollector: ServerStatus['setupCollector'];
 
+// MSW 3 resolves requests on real macrotasks, so one timer advance can finish before a
+// request does. Keep advancing, giving real I/O a turn each time, until the action settles.
 async function finishAction(action: Promise<void>): Promise<void> {
-    await vi.advanceTimersByTimeAsync(2000);
-    await action;
+    let settled = false;
+    const tracked = action.finally(() => {
+        settled = true;
+    });
+    while (!settled) {
+        await new Promise((resolve) => setImmediate(resolve));
+        await vi.advanceTimersByTimeAsync(500);
+    }
+    await tracked;
 }
 
 // Consume observations once per resource request, independently of MSW's resolver lifecycle.
@@ -125,8 +134,8 @@ describe('server_status command', () => {
     let mockInteraction: any;
 
     beforeAll(() => {
-        server.listen({ onUnhandledRequest: 'bypass' });
-        vi.useFakeTimers();
+        server.listen({ onUnhandledFrame: 'bypass' });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
     });
 
     afterAll(() => {
