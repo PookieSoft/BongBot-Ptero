@@ -85,6 +85,11 @@
     "pkg": "libc6"
   },
   {
+    "id": "CVE-2026-120664",
+    "severity": "MEDIUM",
+    "pkg": "libssl3t64"
+  },
+  {
     "id": "CVE-2026-120666",
     "severity": "LOW",
     "pkg": "libssl3t64"
