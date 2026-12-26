@@ -725,6 +725,30 @@ describe('server_status command', () => {
             expect(panels.at(-1).embeds[0].data.description).toBe('✅ Action complete.');
         });
 
+        it('sends at most five requests at once when many servers are read or commanded', async () => {
+            const names = Array.from({ length: 12 }, (_, index) => `server-${index}`);
+            serveServers(names, (_name, read) => (read > 2 ? 'offline' : 'running'));
+            const read = vi.mocked(caller.get).getMockImplementation()!;
+            let active = 0;
+            const peaks = { get: 0, post: 0 };
+            const track = async (method: 'get' | 'post', send: () => Promise<any>) => {
+                active++;
+                peaks[method] = Math.max(peaks[method], active);
+                await new Promise((resolve) => setImmediate(resolve));
+                return send().finally(() => active--);
+            };
+            vi.mocked(caller.get).mockImplementation((...args) => track('get', () => read(...args)));
+            const post = vi.spyOn(caller, 'post').mockImplementation(() => track('post', async () => null));
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(peaks).toEqual({ get: 5, post: 5 });
+            expect(post).toHaveBeenCalledTimes(12);
+            expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.fields).toHaveLength(12);
+        });
+
         it('should setup a collector with correct timeout', async () => {
             await openPanel(mockMessage);
 

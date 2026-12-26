@@ -5,6 +5,7 @@ import {
     fetchServers,
     fetchAllServerResources,
     fetchServerResources,
+    mapInBatches,
     sendServerCommand,
     PterodactylServer,
     ResourceReading,
@@ -168,19 +169,16 @@ export default class ServerStatus {
         action: ActionType
     ): Promise<void> {
         await this.baselineServers(dbServer, identifier);
-        // TODO: [BUGS 2.4] Add concurrency limiting (e.g. p-limit) and backoff on 429 responses
-        const results = await Promise.all(
-            this.stateManager.targets(identifier).map(async (server) => ({
-                server,
-                success: await sendServerCommand(
-                    this.caller,
-                    server.attributes.identifier,
-                    action,
-                    dbServer.serverUrl,
-                    dbServer.apiKey
-                ),
-            }))
-        );
+        const results = await mapInBatches(this.stateManager.targets(identifier), async (server) => ({
+            server,
+            success: await sendServerCommand(
+                this.caller,
+                server.attributes.identifier,
+                action,
+                dbServer.serverUrl,
+                dbServer.apiKey
+            ),
+        }));
 
         // Tracked after the send, so the baseline is the reading from before the command. A server
         // whose command failed keeps its place on the panel, untracked.

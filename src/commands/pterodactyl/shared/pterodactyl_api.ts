@@ -1,5 +1,7 @@
 import { Caller, HttpError } from '@pookiesoft/bongbot-core';
 
+const MAX_CONCURRENT_REQUESTS = 5;
+
 export async function fetchServers(caller: Caller, serverUrl: string, apiKey: string): Promise<PterodactylServer[]> {
     await caller.validateServerSSRF(serverUrl);
     const headers = buildHeaders(apiKey);
@@ -35,9 +37,19 @@ export async function fetchAllServerResources(
     serverUrl: string,
     apiKey: string
 ): Promise<ResourceReading[]> {
-    return Promise.all(
-        servers.map((server) => fetchServerResources(caller, server.attributes.identifier, serverUrl, apiKey))
+    return mapInBatches(servers, (server) =>
+        fetchServerResources(caller, server.attributes.identifier, serverUrl, apiKey)
     );
+}
+
+/** Runs a request for every item, waiting for each batch to finish before starting the next. */
+export async function mapInBatches<T, R>(items: T[], request: (item: T) => Promise<R>): Promise<R[]> {
+    const results: R[] = [];
+    for (let start = 0; start < items.length; start += MAX_CONCURRENT_REQUESTS) {
+        const batch = items.slice(start, start + MAX_CONCURRENT_REQUESTS);
+        results.push(...(await Promise.all(batch.map(request))));
+    }
+    return results;
 }
 
 export async function sendServerCommand(
