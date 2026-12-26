@@ -230,15 +230,7 @@ export default class ServerStatus {
             let waitMs = ACTION_POLL_INTERVAL_MS;
             const unfinished = this.stateManager.unfinishedServers();
             if (unfinished.length > 0 && Date.now() < deadline) {
-                const server = unfinished[turn++ % unfinished.length];
-                const reading = await fetchServerResources(
-                    this.caller,
-                    server.attributes.identifier,
-                    dbServer.serverUrl,
-                    dbServer.apiKey
-                );
-                this.stateManager.observe(server, reading);
-                if ('failure' in reading) waitMs = Math.max(waitMs, (reading.retryAfterSeconds ?? 0) * 1000);
+                waitMs = await this.readServer(dbServer, unfinished[turn++ % unfinished.length]);
             }
 
             const progress = this.stateManager.progress();
@@ -265,6 +257,15 @@ export default class ServerStatus {
             if (!pending) return;
             await delay(Math.min(waitMs, deadline - Date.now()));
         }
+    }
+
+    /** Returns how long to wait before the next read, which is longer if the panel is limiting requests. */
+    private async readServer(dbServer: StoredPterodactylServer, server: PterodactylServer): Promise<number> {
+        const { identifier } = server.attributes;
+        const reading = await fetchServerResources(this.caller, identifier, dbServer.serverUrl, dbServer.apiKey);
+        this.stateManager.observe(server, reading);
+        const retryAfterSeconds = 'failure' in reading ? (reading.retryAfterSeconds ?? 0) : 0;
+        return Math.max(ACTION_POLL_INTERVAL_MS, retryAfterSeconds * 1000);
     }
 
     private async baselineServers(dbServer: StoredPterodactylServer, identifier: string): Promise<void> {
