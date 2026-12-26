@@ -7,6 +7,7 @@ const FAILURE_REASON_TO_LABEL: Record<FailureReason, string> = {
     not_found: 'The panel could not find this server.',
     address_rejected: "The panel's address was rejected or could not be found.",
     network: 'Could not reach the panel.',
+    rate_limited: 'The panel is limiting requests.',
     unknown: 'The panel did not return a usable status.',
 };
 

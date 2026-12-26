@@ -40,6 +40,15 @@ describe('fetchServerResources', () => {
         expect(await fetchResources()).toEqual({ failure });
     });
 
+    it.each([
+        ['as long as the panel asks', 20, 20],
+        ['five seconds when the panel does not say', undefined, 5],
+    ])('should report a 429 response with a wait of %s', async (_label, retryAfter, retryAfterSeconds) => {
+        get.mockRejectedValue(new HttpError(429, 'Too Many Requests', retryAfter));
+
+        expect(await fetchResources()).toEqual({ failure: 'rate_limited', retryAfterSeconds });
+    });
+
     it('should report an empty response as an unknown failure', async () => {
         get.mockResolvedValue(null);
 

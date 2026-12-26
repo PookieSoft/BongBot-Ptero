@@ -2,8 +2,11 @@ import { ChatInputCommandInteraction, ButtonInteraction, Message, StringSelectMe
 import Database, { StoredPterodactylServer } from '../../helpers/database.js';
 import { buildError, Caller } from '@pookiesoft/bongbot-core';
 import {
+    delay,
     fetchServers,
     fetchAllServerResources,
+    fetchServerResources,
+    mapInBatches,
     sendServerCommand,
     PterodactylServer,
     ResourceReading,
@@ -14,6 +17,7 @@ import { controlValue, parseComponentInteraction } from './shared/component_id.j
 import { StateManager, ActionProgress, ActionType } from './shared/state_manager.js';
 import type { Logger } from '@pookiesoft/bongbot-core';
 
+/** Pterodactyl 1.12.0 allows 128 requests a minute by default, and this uses up to 120 of them. */
 const ACTION_POLL_INTERVAL_MS = 500;
 const ACTION_TIMEOUT_MS = 60000;
 /** Shown when the watch ends. An action still pending by then has run out of time. */
@@ -166,25 +170,22 @@ export default class ServerStatus {
         action: ActionType
     ): Promise<void> {
         await this.baselineServers(dbServer, identifier);
-        // TODO: [BUGS 2.4] Add concurrency limiting (e.g. p-limit) and backoff on 429 responses
-        const results = await Promise.all(
-            this.stateManager.targets(identifier).map(async (server) => ({
-                server,
-                success: await sendServerCommand(
-                    this.caller,
-                    server.attributes.identifier,
-                    action,
-                    dbServer.serverUrl,
-                    dbServer.apiKey
-                ),
-            }))
-        );
+        const results = await mapInBatches(this.stateManager.targets(identifier), async (server) => ({
+            server,
+            failure: await sendServerCommand(
+                this.caller,
+                server.attributes.identifier,
+                action,
+                dbServer.serverUrl,
+                dbServer.apiKey
+            ),
+        }));
 
         // Tracked after the send, so the baseline is the reading from before the command. A server
         // whose command failed keeps its place on the panel, untracked.
         const failed: string[] = [];
-        for (const { server, success } of results) {
-            if (success) {
+        for (const { server, failure } of results) {
+            if (!failure) {
                 this.stateManager.trackState(server.attributes.identifier, action);
                 continue;
             }
@@ -194,13 +195,16 @@ export default class ServerStatus {
             );
         }
 
-        const failureMessage = buildFailureMessage(action, identifier, failed);
+        const retryAfterSeconds = Math.max(0, ...results.map(({ failure }) => failure?.retryAfterSeconds ?? 0));
+        const failureMessage = buildFailureMessage(action, identifier, failed, retryAfterSeconds);
         if (failureMessage) {
             await ephemeralFollowup(componentInteraction, failureMessage);
         }
 
-        if (!results.some((result) => result.success)) {
-            await this.refreshStatus(componentInteraction, dbServer.id);
+        if (failed.length === results.length) {
+            // Refreshing would send more requests to a panel that is limiting them
+            if (retryAfterSeconds > 0) await this.renderPanel(componentInteraction, dbServer.id, failureMessage);
+            else await this.refreshStatus(componentInteraction, dbServer.id);
             return;
         }
 
@@ -211,7 +215,10 @@ export default class ServerStatus {
         }
     }
 
-    /** Renders every change it sees, until each commanded server completes or is lost, or the deadline passes. */
+    /**
+     * Reads one unfinished server at a time, so the request rate stays the same however many are watched.
+     * Renders every change it sees, until each commanded server completes or is lost, or the deadline passes.
+     */
     private async pollUntilComplete(
         componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
         dbServer: StoredPterodactylServer,
@@ -219,12 +226,16 @@ export default class ServerStatus {
     ): Promise<void> {
         const deadline = Date.now() + ACTION_TIMEOUT_MS;
         const servers = this.stateManager.targets(context.identifier);
+        let turn = 0;
         let lastStates: string[] = [];
         let lastDescription = '';
 
         while (!this.cancelled) {
-            const resources = await fetchAllServerResources(this.caller, servers, dbServer.serverUrl, dbServer.apiKey);
-            this.stateManager.observeAll(servers, resources);
+            let waitMs = ACTION_POLL_INTERVAL_MS;
+            const unfinished = this.stateManager.unfinishedServers();
+            if (unfinished.length > 0 && Date.now() < deadline) {
+                waitMs = await this.readServer(dbServer, unfinished[turn++ % unfinished.length]);
+            }
 
             const progress = this.stateManager.progress();
             const pending = progress === 'pending' && Date.now() < deadline;
@@ -237,19 +248,38 @@ export default class ServerStatus {
             const hasChanged =
                 description !== lastDescription || states.some((state, index) => state !== lastStates[index]);
             if (hasChanged) {
-                const managed = this.stateManager.managedServers();
-                const currentResources = this.stateManager.currentResources();
-                await componentInteraction.editReply({
-                    embeds: [buildServerStatusEmbed(managed, currentResources, description)],
-                    components: buildServerControlComponents(managed, currentResources, dbServer.id, pending),
-                });
+                await this.renderPanel(componentInteraction, dbServer.id, description, pending);
                 lastStates = states;
                 lastDescription = description;
             }
 
             if (!pending) return;
-            await delay(ACTION_POLL_INTERVAL_MS);
+            await delay(Math.min(waitMs, deadline - Date.now()));
         }
+    }
+
+    /** Shows the last reading of every server, without contacting the panel. */
+    private async renderPanel(
+        componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
+        dbServerId: number,
+        description: string,
+        disabled: boolean = false
+    ): Promise<void> {
+        const servers = this.stateManager.managedServers();
+        const resources = this.stateManager.currentResources();
+        await componentInteraction.editReply({
+            embeds: [buildServerStatusEmbed(servers, resources, description)],
+            components: buildServerControlComponents(servers, resources, dbServerId, disabled),
+        });
+    }
+
+    /** Returns how long to wait before the next read, which is longer if the panel is limiting requests. */
+    private async readServer(dbServer: StoredPterodactylServer, server: PterodactylServer): Promise<number> {
+        const { identifier } = server.attributes;
+        const reading = await fetchServerResources(this.caller, identifier, dbServer.serverUrl, dbServer.apiKey);
+        this.stateManager.observe(server, reading);
+        const retryAfterSeconds = 'failure' in reading ? (reading.retryAfterSeconds ?? 0) : 0;
+        return Math.max(ACTION_POLL_INTERVAL_MS, retryAfterSeconds * 1000);
     }
 
     private async baselineServers(dbServer: StoredPterodactylServer, identifier: string): Promise<void> {
@@ -306,14 +336,19 @@ export default class ServerStatus {
     }
 }
 
-function buildFailureMessage(action: ActionType, identifier: string, names: string[]): string {
+function buildFailureMessage(
+    action: ActionType,
+    identifier: string,
+    names: string[],
+    retryAfterSeconds: number
+): string {
     if (names.length === 0) return '';
-    if (identifier === 'all') return `⚠️ Failed to ${action} ${names.length} server(s): ${names.join(', ')}`;
-    return '❌ Failed to control server.';
-}
-
-function delay(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    const message =
+        identifier === 'all'
+            ? `⚠️ Failed to ${action} ${names.length} server(s): ${names.join(', ')}`
+            : '❌ Failed to control server.';
+    if (retryAfterSeconds === 0) return message;
+    return `${message}\nThe panel is limiting requests. Try again in ${retryAfterSeconds}s.`;
 }
 
 async function ephemeralFollowup(

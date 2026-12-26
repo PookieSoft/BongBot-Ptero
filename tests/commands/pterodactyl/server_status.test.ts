@@ -74,7 +74,8 @@ const { MockHttpError } = vi.hoisted(() => ({
     MockHttpError: class extends Error {
         constructor(
             readonly status: number,
-            message: string
+            message: string,
+            readonly retryAfterSeconds?: number
         ) {
             super(message);
         }
@@ -145,6 +146,26 @@ function serveObservations(observations: { state: string | null; uptime?: number
             },
         };
     });
+}
+
+// Serves several servers, choosing each state from the server's name and how many times it has been read.
+function serveServers(names: string[], stateOf: (name: string, read: number) => string) {
+    const reads: { name: string; at: number }[] = [];
+    vi.spyOn(caller, 'get').mockImplementation(async (_url, path) => {
+        if (path === '/api/client') {
+            return { data: names.map((name) => ({ attributes: { identifier: name, name, description: '' } })) };
+        }
+        const name = path!.split('/')[4];
+        reads.push({ name, at: Date.now() });
+        const current_state = stateOf(name, reads.filter((read) => read.name === name).length);
+        return {
+            attributes: {
+                current_state,
+                resources: { memory_bytes: 0, cpu_absolute: 0, disk_bytes: 0, uptime: 1000 },
+            },
+        };
+    });
+    return reads;
 }
 
 describe('server_status command', () => {
@@ -669,22 +690,9 @@ describe('server_status command', () => {
         });
 
         it('keeps watching the other servers when one can no longer be read', async () => {
-            const names = ['gone', 'slow'];
-            const reads: Record<string, number> = { gone: 0, slow: 0 };
-            vi.spyOn(caller, 'get').mockImplementation(async (_url, path) => {
-                if (path === '/api/client') {
-                    return { data: names.map((name) => ({ attributes: { identifier: name, name, description: '' } })) };
-                }
-                const name = path!.split('/')[4];
-                reads[name]++;
-                if (name === 'gone' && reads.gone > 2) throw new MockHttpError(404, 'Network response was not ok');
-                const state = name === 'slow' && reads.slow > 5 ? 'offline' : 'running';
-                return {
-                    attributes: {
-                        current_state: state,
-                        resources: { memory_bytes: 0, cpu_absolute: 0, disk_bytes: 0, uptime: 1000 },
-                    },
-                };
+            const reads = serveServers(['gone', 'slow'], (name, read) => {
+                if (name === 'gone' && read > 2) throw new MockHttpError(404, 'Network response was not ok');
+                return name === 'slow' && read > 5 ? 'offline' : 'running';
             });
             await openPanel(mockMessage);
             const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
@@ -695,7 +703,157 @@ describe('server_status command', () => {
             expect(panel.description).toBe(LOST_MESSAGE);
             expect(panel.fields[0].value).toContain('unknown');
             expect(panel.fields[1].value).toContain('offline');
-            expect(reads.slow).toBe(6);
+            expect(reads.filter(({ name }) => name === 'slow')).toHaveLength(6);
+        });
+
+        it('reads several servers in turn, and stops reading each one once it finishes', async () => {
+            // The first two reads of each server open the panel and take the baseline
+            const reads = serveServers(['quick', 'slow'], (name, read) =>
+                read > (name === 'quick' ? 2 : 5) ? 'offline' : 'running'
+            );
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            const watched = reads.slice(4);
+            expect(watched.map(({ name }) => name)).toEqual(['quick', 'slow', 'slow', 'slow', 'slow']);
+            const gaps = watched.slice(1).map(({ at }, index) => at - watched[index].at);
+            expect(gaps.every((gap) => gap >= 500)).toBe(true);
+            const panels = component.editReply.mock.calls.map(([options]) => options).filter(({ embeds }) => embeds);
+            const states = panels.map(({ embeds }) => embeds[0].data.fields.map((field: any) => field.value));
+            expect(states[0]).toEqual([expect.stringContaining('offline'), expect.stringContaining('running')]);
+            expect(panels.at(-1).embeds[0].data.description).toBe('✅ Action complete.');
+        });
+
+        it('sends at most five requests at once when many servers are read or commanded', async () => {
+            const names = Array.from({ length: 12 }, (_, index) => `server-${index}`);
+            serveServers(names, (_name, read) => (read > 2 ? 'offline' : 'running'));
+            const read = vi.mocked(caller.get).getMockImplementation()!;
+            let active = 0;
+            const peaks = { get: 0, post: 0 };
+            const track = async (method: 'get' | 'post', send: () => Promise<any>) => {
+                active++;
+                peaks[method] = Math.max(peaks[method], active);
+                await new Promise((resolve) => setImmediate(resolve));
+                return send().finally(() => active--);
+            };
+            vi.mocked(caller.get).mockImplementation((...args) => track('get', () => read(...args)));
+            const post = vi.spyOn(caller, 'post').mockImplementation(() => track('post', async () => null));
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(peaks).toEqual({ get: 5, post: 5 });
+            expect(post).toHaveBeenCalledTimes(12);
+            expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.fields).toHaveLength(12);
+        });
+
+        it('waits as long as the panel asks before reading again', async () => {
+            const reads = serveServers(['busy'], (_name, read) => {
+                if (read === 3) throw new MockHttpError(429, 'Network response was not ok', 20);
+                return read > 3 ? 'offline' : 'running';
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(reads).toHaveLength(4);
+            expect(reads[3].at - reads[2].at).toBeGreaterThanOrEqual(20000);
+            expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.description).toBe('✅ Action complete.');
+        });
+
+        it('does not wait past the deadline when the panel asks for longer', async () => {
+            const reads = serveServers(['busy'], (_name, read) => {
+                if (read > 2) throw new MockHttpError(429, 'Network response was not ok', 300);
+                return 'running';
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+            const start = Date.now();
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            const panel = component.editReply.mock.calls.at(-1)?.[0].embeds[0].data;
+            expect(panel.description).toContain('Stopped watching after 60 seconds');
+            expect(panel.fields[0].value).toContain('The panel is limiting requests.');
+            expect(Date.now() - start).toBeLessThan(62000);
+            expect(reads).toHaveLength(3);
+        });
+
+        it('sends a limited command again after the wait the panel asks for', async () => {
+            serveServers(['busy'], (_name, read) => (read > 2 ? 'offline' : 'running'));
+            const sentAt: number[] = [];
+            vi.spyOn(caller, 'post').mockImplementation(async () => {
+                sentAt.push(Date.now());
+                if (sentAt.length === 1) throw new MockHttpError(429, 'Network response was not ok', 15);
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(sentAt).toHaveLength(2);
+            expect(sentAt[1] - sentAt[0]).toBeGreaterThanOrEqual(15000);
+            expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.description).toBe('✅ Action complete.');
+        });
+
+        it.each([
+            [
+                'is too long',
+                'busy',
+                16,
+                1,
+                '❌ Failed to control server.\nThe panel is limiting requests. Try again in 16s.',
+            ],
+            [
+                'does not help',
+                'busy',
+                2,
+                2,
+                '❌ Failed to control server.\nThe panel is limiting requests. Try again in 2s.',
+            ],
+            [
+                'is too long for a bulk stop',
+                'all',
+                16,
+                1,
+                '⚠️ Failed to stop 1 server(s): busy\nThe panel is limiting requests. Try again in 16s.',
+            ],
+        ])('reports a limited command when the wait %s', async (_label, identifier, retryAfter, attempts, message) => {
+            serveServers(['busy'], () => 'running');
+            const post = vi
+                .spyOn(caller, 'post')
+                .mockRejectedValue(new MockHttpError(429, 'Network response was not ok', retryAfter));
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: `server_control:1:${identifier}:stop` };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(post).toHaveBeenCalledTimes(attempts);
+            expect(component.followUp).toHaveBeenLastCalledWith({ content: message, ephemeral: true });
+        });
+
+        it('leaves the controls usable without more requests when every command is limited', async () => {
+            const reads = serveServers(['busy'], (_name, read) => {
+                if (read > 2) throw new MockHttpError(429, 'Network response was not ok', 40);
+                return 'running';
+            });
+            const limited = new MockHttpError(429, 'Network response was not ok', 40);
+            vi.spyOn(caller, 'post').mockRejectedValue(limited);
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(reads).toHaveLength(2);
+            const panel = component.editReply.mock.calls.at(-1)?.[0];
+            expect(panel.embeds[0].data.description).toContain('Try again in 40s.');
+            const controls = panel.components.flatMap((row: any) => row.components);
+            expect(controls.length).toBeGreaterThan(0);
+            expect(controls.every((control: any) => control.data.disabled === false)).toBe(true);
         });
 
         it('should setup a collector with correct timeout', async () => {

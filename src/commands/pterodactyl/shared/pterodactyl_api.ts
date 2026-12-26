@@ -1,5 +1,11 @@
 import { Caller, HttpError } from '@pookiesoft/bongbot-core';
 
+const MAX_CONCURRENT_REQUESTS = 5;
+/** Used when a rate limited response does not say how long to wait. */
+const DEFAULT_RETRY_AFTER_SECONDS = 5;
+/** A command is reported as failed instead of waiting longer than this. */
+const MAX_COMMAND_WAIT_SECONDS = 15;
+
 export async function fetchServers(caller: Caller, serverUrl: string, apiKey: string): Promise<PterodactylServer[]> {
     await caller.validateServerSSRF(serverUrl);
     const headers = buildHeaders(apiKey);
@@ -25,7 +31,7 @@ export async function fetchServerResources(
         const resources = await caller.get(serverUrl, `/api/client/servers/${identifier}/resources`, null, headers);
         return resources ?? { failure: 'unknown' };
     } catch (error) {
-        return { failure: failureReason(error) };
+        return requestFailure(error);
     }
 }
 
@@ -35,39 +41,65 @@ export async function fetchAllServerResources(
     serverUrl: string,
     apiKey: string
 ): Promise<ResourceReading[]> {
-    return Promise.all(
-        servers.map((server) => fetchServerResources(caller, server.attributes.identifier, serverUrl, apiKey))
+    return mapInBatches(servers, (server) =>
+        fetchServerResources(caller, server.attributes.identifier, serverUrl, apiKey)
     );
 }
 
+/** Runs a request for every item, waiting for each batch to finish before starting the next. */
+export async function mapInBatches<T, R>(items: T[], request: (item: T) => Promise<R>): Promise<R[]> {
+    const results: R[] = [];
+    for (let start = 0; start < items.length; start += MAX_CONCURRENT_REQUESTS) {
+        const batch = items.slice(start, start + MAX_CONCURRENT_REQUESTS);
+        results.push(...(await Promise.all(batch.map(request))));
+    }
+    return results;
+}
+
+/** Returns undefined once the panel accepts the command. Sends a limited command once more if the wait is short. */
 export async function sendServerCommand(
     caller: Caller,
     identifier: string,
     signal: 'start' | 'stop' | 'restart',
     serverUrl: string,
     apiKey: string
-): Promise<boolean> {
-    try {
-        await caller.validateServerSSRF(serverUrl);
-        const headers = buildHeaders(apiKey);
-        await caller.post(serverUrl, `/api/client/servers/${identifier}/power`, headers, { signal });
-        return true;
-    } catch {
-        return false;
-    }
+): Promise<RequestFailure | undefined> {
+    const send = async () => {
+        try {
+            await caller.validateServerSSRF(serverUrl);
+            const headers = buildHeaders(apiKey);
+            await caller.post(serverUrl, `/api/client/servers/${identifier}/power`, headers, { signal });
+        } catch (error) {
+            return requestFailure(error);
+        }
+    };
+
+    const failure = await send();
+    const waitSeconds = failure?.retryAfterSeconds;
+    if (waitSeconds === undefined || waitSeconds > MAX_COMMAND_WAIT_SECONDS) return failure;
+    await delay(waitSeconds * 1000);
+    return send();
+}
+
+export function delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export function resourcesFrom(reading: ResourceReading): ServerResources | undefined {
     return 'attributes' in reading ? reading : undefined;
 }
 
-function failureReason(error: unknown): FailureReason {
+function requestFailure(error: unknown): RequestFailure {
     if (error instanceof HttpError) {
-        if (error.status === 401 || error.status === 403) return 'unauthorized';
-        return error.status === 404 ? 'not_found' : 'unknown';
+        if (error.status === 429) {
+            const retryAfterSeconds = error.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
+            return { failure: 'rate_limited', retryAfterSeconds };
+        }
+        if (error.status === 401 || error.status === 403) return { failure: 'unauthorized' };
+        return { failure: error.status === 404 ? 'not_found' : 'unknown' };
     }
     // fetch throws a TypeError when it cannot connect or loses the connection
-    return error instanceof TypeError ? 'network' : 'unknown';
+    return { failure: error instanceof TypeError ? 'network' : 'unknown' };
 }
 
 function buildHeaders(apiKey: string): { [key: string]: string } {
@@ -98,13 +130,14 @@ export interface ServerResources {
     };
 }
 
-export type FailureReason = 'unauthorized' | 'not_found' | 'address_rejected' | 'network' | 'unknown';
+export type FailureReason = 'unauthorized' | 'not_found' | 'address_rejected' | 'network' | 'rate_limited' | 'unknown';
 
-export interface ResourceFailure {
+export interface RequestFailure {
     failure: FailureReason;
+    retryAfterSeconds?: number;
 }
 
-export type ResourceReading = ServerResources | ResourceFailure;
+export type ResourceReading = ServerResources | RequestFailure;
 
 interface ApiResponse<T> {
     data: T[];

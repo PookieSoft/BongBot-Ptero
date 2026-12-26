@@ -216,20 +216,33 @@ Buttons carry `server_control:<dbServerId>:<identifier>:<action>`. Menu options 
 
 ### 6.2 Reporting Why a Server Cannot Be Read (#74)
 
-`fetchServerResources` never throws. It returns the resources, or a `ResourceFailure` that holds only a reason.
+`fetchServerResources` never throws. It returns the resources, or a `RequestFailure` with the reason. A rate limited one also says how long to wait.
 
-| Reason             | Cause                                                               | While watching an action |
-| ------------------ | ------------------------------------------------------------------- | ------------------------ |
-| `unauthorized`     | The panel answered 401 or 403                                       | Stops watching           |
-| `not_found`        | The panel answered 404                                              | Stops watching           |
-| `address_rejected` | The SSRF check refused the address, or its hostname did not resolve | Retries                  |
-| `network`          | The connection failed                                               | Retries                  |
-| `unknown`          | Any other status, an empty response or an unreadable body           | Retries                  |
+| Reason             | Cause                                                               | While watching an action   |
+| ------------------ | ------------------------------------------------------------------- | -------------------------- |
+| `unauthorized`     | The panel answered 401 or 403                                       | Stops watching             |
+| `not_found`        | The panel answered 404                                              | Stops watching             |
+| `address_rejected` | The SSRF check refused the address, or its hostname did not resolve | Retries                    |
+| `network`          | The connection failed                                               | Retries                    |
+| `rate_limited`     | The panel answered 429                                              | Waits, then retries (§6.3) |
+| `unknown`          | Any other status, an empty response or an unreadable body           | Retries                    |
 
 - **Status from Core**: the HTTP status comes from bongbot-core's `HttpError` (1.12.0 and later), so Ptero does not parse error messages.
 - **Panel text**: each reason has one fixed line under "Status: unknown". The original error is dropped because it can hold the panel's response.
 - **Stopping early**: a refused key or a missing server ends the watch, since another read half a second later is unlikely to differ. The cost is that a brief false 401, 403 or 404 also ends it. When several servers are watched, the others continue until they finish.
 - **Retries**: every other failure is retried until the 60 second limit.
+
+### 6.3 Staying Within the Panel's Rate Limit (#73)
+
+Pterodactyl 1.12.0 allows 128 client API requests a minute by default. The limit is counted per panel user, so the bot shares it with that user's other API clients.
+
+- **Watching**: the bot reads one server every 0.5 seconds, taking the unfinished ones in turn, and shows each change as it arrives. This uses up to 120 requests a minute however many servers are watched. The cost is that each server is read less often as the number grows: every 5 seconds with ten.
+- **Everything else**: bulk commands, and the reads that open the panel or take the baseline, are sent at most five at a time.
+- **Limited reads**: a 429 pauses the whole watch for as long as `Retry-After` says, or 5 seconds if it does not say. The wait never passes the 60 second limit.
+- **Limited commands**: the panel did not run the command, so it is safe to send again. The bot waits and sends it once more if the wait is 15 seconds or less. Otherwise it reports the server as failed and says how long to wait. If every command was limited, it shows its last readings instead of refreshing, which would send more requests.
+- **Not a full guarantee**: opening the panel, the baseline and the commands also count, so a bulk action on many servers can still reach the limit.
+
+Following the panel's websocket would remove the need to poll. That is a larger change, tracked in #114.
 
 ---
 

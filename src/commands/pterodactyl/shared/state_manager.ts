@@ -64,15 +64,23 @@ export class StateManager {
         });
     }
 
-    observeAll(servers: PterodactylServer[], resources: ResourceReading[]): void {
-        servers.forEach((server, index) => this.states.get(server.attributes.identifier)?.observe(resources[index]));
+    observe(server: PterodactylServer, reading: ResourceReading): void {
+        this.states.get(server.attributes.identifier)?.observe(reading);
     }
 
     /** Lost means every unfinished server can no longer be read, so polling again is pointless. */
     progress(): ActionProgress {
-        const unfinished = [...this.states.values()].filter((state) => state.isWatched() && !state.isComplete());
+        const unfinished = this.unfinished();
         if (unfinished.length === 0) return 'complete';
         return unfinished.every((state) => state.isLost()) ? 'lost' : 'pending';
+    }
+
+    unfinishedServers(): PterodactylServer[] {
+        return this.unfinished().map((state) => state.server);
+    }
+
+    private unfinished(): State[] {
+        return [...this.states.values()].filter((state) => state.isWatched() && !state.isComplete());
     }
 
     flushState(): void {
