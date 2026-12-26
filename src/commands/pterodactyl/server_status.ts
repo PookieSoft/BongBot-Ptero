@@ -10,6 +10,7 @@ import {
 } from './shared/pterodactyl_api.js';
 import { buildServerStatusEmbed } from './shared/server_status_embed.js';
 import { buildServerControlComponents, disableAllComponents } from './shared/server_control_components.js';
+import { parseComponentInteraction } from './shared/component_id.js';
 import { StateManager, ActionType } from './shared/state_manager.js';
 import type { Logger } from '@pookiesoft/bongbot-core';
 
@@ -91,7 +92,7 @@ export default class ServerStatus {
 
             await componentInteraction.deferUpdate();
 
-            const { dbServerId, identifier, action } = this.parseComponentInteraction(componentInteraction);
+            const { dbServerId, identifier, action } = parseComponentInteraction(componentInteraction);
 
             await ephemeralFollowup(componentInteraction, this.getActionMessage(action, identifier));
 
@@ -127,22 +128,6 @@ export default class ServerStatus {
             });
             this.cancelled = true;
         });
-    }
-
-    // Ids are built by buildServerControlComponents, and Discord only sends back one it put on the
-    // message, so the action is always one of the three.
-    // TODO: [BUGS 3.2 / ARCHITECTURE 4.3] Validate split length before destructuring; consider a ComponentIdParser utility
-    private parseComponentInteraction(componentInteraction: ButtonInteraction | StringSelectMenuInteraction): {
-        dbServerId: string;
-        identifier: string;
-        action: ActionType;
-    } {
-        if (componentInteraction.isStringSelectMenu()) {
-            const [dbServerId, identifier, action] = componentInteraction.values[0].split(':');
-            return { dbServerId, identifier, action: action as ActionType };
-        }
-        const [, dbServerId, identifier, action] = componentInteraction.customId.split(':');
-        return { dbServerId, identifier, action: action as ActionType };
     }
 
     private getActionMessage(action: ActionType, identifier: string): string {
