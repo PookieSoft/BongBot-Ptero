@@ -10,12 +10,14 @@ import {
 } from './shared/pterodactyl_api.js';
 import { buildServerStatusEmbed } from './shared/server_status_embed.js';
 import { buildServerControlComponents, disableAllComponents } from './shared/server_control_components.js';
+import { parseComponentInteraction } from './shared/component_id.js';
 import { StateManager, ActionType } from './shared/state_manager.js';
 import type { Logger } from '@pookiesoft/bongbot-core';
 
 const ACTION_POLL_INTERVAL_MS = 500;
 const ACTION_TIMEOUT_MS = 60000;
 const ACTION_TIMEOUT_MESSAGE = `⚠️ Stopped watching after ${ACTION_TIMEOUT_MS / 1000} seconds. Run \`/pterodactyl manage\` to check again.`;
+const INVALID_CONTROL_MESSAGE = '❌ That control is not valid. Run `/pterodactyl manage` to open a new panel.';
 
 export default class ServerStatus {
     private db: Database;
@@ -91,7 +93,16 @@ export default class ServerStatus {
 
             await componentInteraction.deferUpdate();
 
-            const { dbServerId, identifier, action } = this.parseComponentInteraction(componentInteraction);
+            const request = parseComponentInteraction(componentInteraction);
+            if (!request) {
+                const received = componentInteraction.isStringSelectMenu()
+                    ? componentInteraction.values
+                    : componentInteraction.customId;
+                this._logger.error(new Error(`Invalid manage control: ${JSON.stringify(received)}`), interaction);
+                await ephemeralFollowup(componentInteraction, INVALID_CONTROL_MESSAGE);
+                return;
+            }
+            const { dbServerId, identifier, action } = request;
 
             await ephemeralFollowup(componentInteraction, this.getActionMessage(action, identifier));
 
@@ -100,7 +111,7 @@ export default class ServerStatus {
                     components: disableAllComponents(message.components),
                 });
 
-                const dbServer = this.db.getServerById(parseInt(dbServerId));
+                const dbServer = this.findOwnServer(componentInteraction, dbServerId);
 
                 if (!dbServer) {
                     await ephemeralFollowup(componentInteraction, '❌ Server configuration not found.');
@@ -114,9 +125,7 @@ export default class ServerStatus {
                     () => {}
                 ); // TODO: [BUGS 1.3] Log the error instead of silently swallowing
 
-                if (dbServerId) {
-                    await this.refreshStatus(componentInteraction, parseInt(dbServerId));
-                }
+                await this.refreshStatus(componentInteraction, dbServerId);
             }
         });
 
@@ -129,20 +138,12 @@ export default class ServerStatus {
         });
     }
 
-    // Ids are built by buildServerControlComponents, and Discord only sends back one it put on the
-    // message, so the action is always one of the three.
-    // TODO: [BUGS 3.2 / ARCHITECTURE 4.3] Validate split length before destructuring; consider a ComponentIdParser utility
-    private parseComponentInteraction(componentInteraction: ButtonInteraction | StringSelectMenuInteraction): {
-        dbServerId: string;
-        identifier: string;
-        action: ActionType;
-    } {
-        if (componentInteraction.isStringSelectMenu()) {
-            const [dbServerId, identifier, action] = componentInteraction.values[0].split(':');
-            return { dbServerId, identifier, action: action as ActionType };
-        }
-        const [, dbServerId, identifier, action] = componentInteraction.customId.split(':');
-        return { dbServerId, identifier, action: action as ActionType };
+    private findOwnServer(
+        componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
+        dbServerId: number
+    ): StoredPterodactylServer | undefined {
+        const dbServer = this.db.getServerById(dbServerId);
+        return dbServer?.userId === componentInteraction.user.id ? dbServer : undefined;
     }
 
     private getActionMessage(action: ActionType, identifier: string): string {
@@ -288,7 +289,7 @@ export default class ServerStatus {
         dbServerId: number
     ): Promise<void> {
         try {
-            const dbServer = this.db.getServerById(dbServerId);
+            const dbServer = this.findOwnServer(componentInteraction, dbServerId);
 
             if (!dbServer) {
                 return;

@@ -641,6 +641,36 @@ describe('server_status command', () => {
             });
         });
 
+        it.each([
+            ['a menu with no selected value', { isStringSelectMenu: () => true, values: [] }],
+            ['a button with a missing action', { customId: 'server_control:1:server-123' }],
+            ['a button with a malformed database ID', { customId: 'server_control:1abc:server-123:stop' }],
+            ['a button with an unsupported action', { customId: 'server_control:1:server-123:kill' }],
+            ['a button that starts all servers', { customId: 'server_control:1:all:start' }],
+        ])('should reject %s and leave the panel in place', async (_label, component) => {
+            const post = vi.spyOn(caller, 'post');
+            await openPanel(mockMessage);
+            const interaction = { ...actionInteraction('stop'), ...component };
+
+            await finishAction(collectorCallbacks['collect'](interaction));
+
+            expect(interaction.followUp.mock.calls).toEqual([
+                [
+                    {
+                        content: '❌ That control is not valid. Run `/pterodactyl manage` to open a new panel.',
+                        ephemeral: true,
+                    },
+                ],
+            ]);
+            expect(interaction.editReply).not.toHaveBeenCalled();
+            expect(mockGetServerById).not.toHaveBeenCalled();
+            expect(post).not.toHaveBeenCalled();
+            expect(mockLogger.error).toHaveBeenCalledWith(
+                expect.objectContaining({ message: expect.stringContaining('Invalid manage control') }),
+                mockInteraction
+            );
+        });
+
         it('should reject interactions from different users', async () => {
             await openPanel(mockMessage);
 
@@ -877,6 +907,47 @@ describe('server_status command', () => {
                     content: '❌ Server configuration not found.',
                 })
             );
+        });
+
+        describe('when the registration belongs to another user', () => {
+            const otherUsersServer = {
+                id: 2,
+                userId: 'other-user',
+                serverName: 'Other Server',
+                serverUrl: testServerUrl,
+                apiKey: 'other-api-key',
+            };
+
+            it('should report it as not found and send no command', async () => {
+                const post = vi.spyOn(caller, 'post');
+                await openPanel(mockMessage);
+                mockGetServerById.mockReturnValue(otherUsersServer);
+                const interaction = actionInteraction('stop');
+
+                await finishAction(collectorCallbacks['collect'](interaction));
+
+                expect(interaction.followUp).toHaveBeenLastCalledWith({
+                    content: '❌ Server configuration not found.',
+                    ephemeral: true,
+                });
+                expect(post).not.toHaveBeenCalled();
+            });
+
+            it('should not show its servers when refreshing after an error', async () => {
+                await openPanel(mockMessage);
+                mockGetServerById
+                    .mockImplementationOnce(() => {
+                        throw new Error('Database error');
+                    })
+                    .mockReturnValue(otherUsersServer);
+                const get = vi.spyOn(caller, 'get');
+                const interaction = actionInteraction('stop');
+
+                await finishAction(collectorCallbacks['collect'](interaction));
+
+                expect(get).not.toHaveBeenCalled();
+                expect(renderedStates(interaction)).toEqual([]);
+            });
         });
 
         it('should handle collector error gracefully', async () => {
@@ -1470,11 +1541,7 @@ describe('server_status command', () => {
             await expect(finishAction(localCallbacks['collect'](mockButtonInteraction))).resolves.not.toThrow();
         });
 
-        it('should handle error with undefined dbServerId (no refreshStatus call)', async () => {
-            mockGetServerById.mockImplementation(() => {
-                throw new Error('DB error before id set');
-            });
-
+        it('should reject an empty database ID without looking it up', async () => {
             const localCallbacks: any = {};
             const testMockMessage = {
                 createMessageComponentCollector: vi.fn().mockReturnValue({
@@ -1501,9 +1568,10 @@ describe('server_status command', () => {
 
             expect(mockSelectInteraction.followUp).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    content: expect.stringContaining('error occurred'),
+                    content: expect.stringContaining('That control is not valid'),
                 })
             );
+            expect(mockGetServerById).not.toHaveBeenCalled();
         });
 
         it('should handle refreshStatus with running server and resource state', async () => {
