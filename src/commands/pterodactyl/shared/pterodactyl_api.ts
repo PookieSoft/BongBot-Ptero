@@ -31,7 +31,7 @@ export async function fetchServerResources(
         const resources = await caller.get(serverUrl, `/api/client/servers/${identifier}/resources`, null, headers);
         return resources ?? { failure: 'unknown' };
     } catch (error) {
-        return resourceFailure(error);
+        return requestFailure(error);
     }
 }
 
@@ -62,23 +62,23 @@ export async function sendServerCommand(
     identifier: string,
     signal: 'start' | 'stop' | 'restart',
     serverUrl: string,
-    apiKey: string,
-    canRetry = true
-): Promise<ResourceFailure | undefined> {
-    try {
-        await caller.validateServerSSRF(serverUrl);
-        const headers = buildHeaders(apiKey);
-        await caller.post(serverUrl, `/api/client/servers/${identifier}/power`, headers, { signal });
-        return undefined;
-    } catch (error) {
-        const failure = resourceFailure(error);
-        const { retryAfterSeconds } = failure;
-        if (!canRetry || retryAfterSeconds === undefined || retryAfterSeconds > MAX_COMMAND_WAIT_SECONDS) {
-            return failure;
+    apiKey: string
+): Promise<RequestFailure | undefined> {
+    const send = async () => {
+        try {
+            await caller.validateServerSSRF(serverUrl);
+            const headers = buildHeaders(apiKey);
+            await caller.post(serverUrl, `/api/client/servers/${identifier}/power`, headers, { signal });
+        } catch (error) {
+            return requestFailure(error);
         }
-        await delay(retryAfterSeconds * 1000);
-        return sendServerCommand(caller, identifier, signal, serverUrl, apiKey, false);
-    }
+    };
+
+    const failure = await send();
+    const waitSeconds = failure?.retryAfterSeconds;
+    if (waitSeconds === undefined || waitSeconds > MAX_COMMAND_WAIT_SECONDS) return failure;
+    await delay(waitSeconds * 1000);
+    return send();
 }
 
 export function delay(ms: number): Promise<void> {
@@ -89,7 +89,7 @@ export function resourcesFrom(reading: ResourceReading): ServerResources | undef
     return 'attributes' in reading ? reading : undefined;
 }
 
-function resourceFailure(error: unknown): ResourceFailure {
+function requestFailure(error: unknown): RequestFailure {
     if (error instanceof HttpError) {
         if (error.status === 429) {
             const retryAfterSeconds = error.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
@@ -132,12 +132,12 @@ export interface ServerResources {
 
 export type FailureReason = 'unauthorized' | 'not_found' | 'address_rejected' | 'network' | 'rate_limited' | 'unknown';
 
-export interface ResourceFailure {
+export interface RequestFailure {
     failure: FailureReason;
     retryAfterSeconds?: number;
 }
 
-export type ResourceReading = ServerResources | ResourceFailure;
+export type ResourceReading = ServerResources | RequestFailure;
 
 interface ApiResponse<T> {
     data: T[];

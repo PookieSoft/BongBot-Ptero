@@ -1,7 +1,7 @@
 import { StateManager, State, STATES } from '../../../../src/commands/pterodactyl/shared/state_manager.js';
 import type {
     PterodactylServer,
-    ResourceFailure,
+    RequestFailure,
     ServerResources,
 } from '../../../../src/commands/pterodactyl/shared/pterodactyl_api.js';
 
@@ -17,7 +17,7 @@ const gone: PterodactylServer = {
     attributes: { identifier: 'gone', name: 'Gone', description: '' },
 };
 
-const FAILED_READ: ResourceFailure = { failure: 'unknown' };
+const FAILED_READ: RequestFailure = { failure: 'unknown' };
 
 function resources(current_state: string, uptime = 0): ServerResources {
     return {

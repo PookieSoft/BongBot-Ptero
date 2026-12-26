@@ -184,19 +184,18 @@ export default class ServerStatus {
         // Tracked after the send, so the baseline is the reading from before the command. A server
         // whose command failed keeps its place on the panel, untracked.
         const failed: string[] = [];
-        let retryAfterSeconds = 0;
         for (const { server, failure } of results) {
             if (!failure) {
                 this.stateManager.trackState(server.attributes.identifier, action);
                 continue;
             }
             failed.push(server.attributes.name);
-            retryAfterSeconds = Math.max(retryAfterSeconds, failure.retryAfterSeconds ?? 0);
             this._logger.debug(
                 `Failed to ${action} server: ${server.attributes.identifier} (${server.attributes.name})`
             );
         }
 
+        const retryAfterSeconds = Math.max(0, ...results.map(({ failure }) => failure?.retryAfterSeconds ?? 0));
         const failureMessage = buildFailureMessage(action, identifier, failed, retryAfterSeconds);
         if (failureMessage) {
             await ephemeralFollowup(componentInteraction, failureMessage);
