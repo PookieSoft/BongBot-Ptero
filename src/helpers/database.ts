@@ -1,6 +1,7 @@
-import { DatabaseSync } from 'node:sqlite';
+import { openSqliteDatabase } from '@pookiesoft/bongbot-core';
 import path from 'path';
 import crypto from 'crypto';
+import type { SqliteDatabase } from '@pookiesoft/bongbot-core';
 
 export interface PterodactylServer {
     id?: number;
@@ -12,12 +13,12 @@ export interface PterodactylServer {
 export type StoredPterodactylServer = PterodactylServer & { id: number };
 
 export default class Database {
-    private db: DatabaseSync;
+    private db: SqliteDatabase;
     private dbPath: string;
 
     constructor(dbFileName: string) {
         this.dbPath = path.join(process.cwd(), 'data', dbFileName);
-        this.db = new DatabaseSync(this.dbPath);
+        this.db = openSqliteDatabase(this.dbPath);
         this.initialize();
     }
 
@@ -51,7 +52,9 @@ export default class Database {
             VALUES (?, ?, ?, ?)
         `);
         const encrypted = this.encryptApiKey(server.apiKey);
-        const result = stmt.run(server.userId, server.serverName, server.serverUrl, encrypted);
+        const result = stmt.run(server.userId, server.serverName, server.serverUrl, encrypted) as {
+            lastInsertRowid: number | bigint;
+        };
         return Number(result.lastInsertRowid);
     }
 
