@@ -836,6 +836,26 @@ describe('server_status command', () => {
             expect(component.followUp).toHaveBeenLastCalledWith({ content: message, ephemeral: true });
         });
 
+        it('leaves the controls usable without more requests when every command is limited', async () => {
+            const reads = serveServers(['busy'], (_name, read) => {
+                if (read > 2) throw new MockHttpError(429, 'Network response was not ok', 40);
+                return 'running';
+            });
+            const limited = new MockHttpError(429, 'Network response was not ok', 40);
+            vi.spyOn(caller, 'post').mockRejectedValue(limited);
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(reads).toHaveLength(2);
+            const panel = component.editReply.mock.calls.at(-1)?.[0];
+            expect(panel.embeds[0].data.description).toContain('Try again in 40s.');
+            const controls = panel.components.flatMap((row: any) => row.components);
+            expect(controls.length).toBeGreaterThan(0);
+            expect(controls.every((control: any) => control.data.disabled === false)).toBe(true);
+        });
+
         it('should setup a collector with correct timeout', async () => {
             await openPanel(mockMessage);
 

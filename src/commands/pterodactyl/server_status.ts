@@ -201,8 +201,18 @@ export default class ServerStatus {
             await ephemeralFollowup(componentInteraction, failureMessage);
         }
 
-        if (failed.length === results.length) {
+        if (failed.length === results.length && retryAfterSeconds === 0) {
             await this.refreshStatus(componentInteraction, dbServer.id);
+            return;
+        }
+        if (failed.length === results.length) {
+            // Refreshing would send more requests to a panel that is limiting them
+            const managed = this.stateManager.managedServers();
+            const currentResources = this.stateManager.currentResources();
+            await componentInteraction.editReply({
+                embeds: [buildServerStatusEmbed(managed, currentResources, failureMessage)],
+                components: buildServerControlComponents(managed, currentResources, dbServer.id),
+            });
             return;
         }
 
