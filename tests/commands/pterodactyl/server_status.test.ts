@@ -66,19 +66,32 @@ const mockDb = {
 // Mock @pookiesoft/bongbot-core
 const mockBuildError = vi.fn<() => Promise<any>>();
 
+// Mirrors Core's HttpError, which Caller throws for a non-2xx response
+const { MockHttpError } = vi.hoisted(() => ({
+    MockHttpError: class extends Error {
+        constructor(
+            readonly status: number,
+            message: string
+        ) {
+            super(message);
+        }
+    },
+}));
+
 vi.mock('@pookiesoft/bongbot-core', () => ({
     buildError: mockBuildError,
+    HttpError: MockHttpError,
     Caller: class MockCaller {
         constructor(public allowedHosts: string[] = []) {}
         async validateServerSSRF(_url: string): Promise<void> {}
         async get(baseUrl: string, path: string, _?: null, headers?: Record<string, string>): Promise<any> {
             const response = await fetch(`${baseUrl}${path}`, { headers });
-            if (!response.ok) throw new Error('Network response was not ok');
+            if (!response.ok) throw new MockHttpError(response.status, 'Network response was not ok');
             return response.json();
         }
         async post(baseUrl: string, path: string, headers?: Record<string, string>, body?: any): Promise<any> {
             const response = await fetch(`${baseUrl}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
-            if (!response.ok) throw new Error('Network response was not ok');
+            if (!response.ok) throw new MockHttpError(response.status, 'Network response was not ok');
             return response.json();
         }
     },

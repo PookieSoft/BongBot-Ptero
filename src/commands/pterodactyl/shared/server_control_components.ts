@@ -6,11 +6,11 @@ import {
     ComponentType,
     APIButtonComponent,
 } from 'discord.js';
-import { PterodactylServer, ServerResources } from './pterodactyl_api.js';
+import { resourcesFrom, PterodactylServer, ResourceReading } from './pterodactyl_api.js';
 
 export function buildServerControlComponents(
     servers: PterodactylServer[],
-    resources: (ServerResources | null)[],
+    resources: ResourceReading[],
     dbServerId: number,
     disabled: boolean = false
 ): (ActionRowBuilder<StringSelectMenuBuilder> | ActionRowBuilder<ButtonBuilder>)[] {
@@ -18,7 +18,7 @@ export function buildServerControlComponents(
     const allOptions: { label: string; description: string; value: string }[] = [];
 
     servers.forEach((server, index) => {
-        const state = resources[index]?.attributes.current_state || 'unknown';
+        const state = resourcesFrom(resources[index])?.attributes.current_state || 'unknown';
         // TODO: [TECHNICAL_DEBT 3.4] Extract 80/77 to named constants (Discord StringSelectMenu label limit)
         const serverName =
             server.attributes.name.length > 80
@@ -65,7 +65,7 @@ export function buildServerControlComponents(
         rows.push(row);
     }
 
-    const anyRunning = resources.some((r) => r?.attributes.current_state === 'running');
+    const anyRunning = resources.some((r) => resourcesFrom(r)?.attributes.current_state === 'running');
     if (anyRunning && rows.length < 5) {
         const stopRow = new ActionRowBuilder<ButtonBuilder>().addComponents(
             new ButtonBuilder()

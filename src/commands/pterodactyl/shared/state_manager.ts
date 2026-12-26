@@ -1,4 +1,4 @@
-import { PterodactylServer, ServerResources } from './pterodactyl_api.js';
+import { resourcesFrom, PterodactylServer, ResourceReading } from './pterodactyl_api.js';
 
 export enum STATES {
     offline = 'offline',
@@ -16,9 +16,9 @@ export type ActionType = 'start' | 'stop' | 'restart';
 export class StateManager {
     private states = new Map<string, State>();
 
-    attachState(server: PterodactylServer, resources: ServerResources | null): void {
-        /** if null resources comes from a baseline, keep existing state */
-        if (resources == null && this.states.has(server.attributes.identifier)) return;
+    attachState(server: PterodactylServer, resources: ResourceReading): void {
+        /** if a baseline read failed, keep existing state */
+        if (!resourcesFrom(resources) && this.states.has(server.attributes.identifier)) return;
         this.states.set(server.attributes.identifier, new State(server, resources));
     }
 
@@ -42,8 +42,8 @@ export class StateManager {
         return states;
     }
 
-    currentResources(servers?: PterodactylServer[]): (ServerResources | null)[] {
-        const states: (ServerResources | null)[] = [];
+    currentResources(servers?: PterodactylServer[]): ResourceReading[] {
+        const states: ResourceReading[] = [];
         if (servers) {
             servers.forEach((server) =>
                 states.push(this.states.get(server.attributes.identifier)?.getResources() ?? null)
@@ -62,7 +62,7 @@ export class StateManager {
         targets.forEach((target) => this.states.get(target.attributes.identifier)?.clearAction());
     }
 
-    observeAll(servers: PterodactylServer[], resources: (ServerResources | null)[]): void {
+    observeAll(servers: PterodactylServer[], resources: ResourceReading[]): void {
         servers.forEach((server, index) => this.states.get(server.attributes.identifier)?.observe(resources[index]));
     }
 
@@ -77,7 +77,7 @@ export class StateManager {
 
 export class State {
     readonly server: PterodactylServer;
-    private resources: ServerResources | null;
+    private resources: ResourceReading;
 
     private startingStatus: string;
     private currentStatus: string;
@@ -86,15 +86,16 @@ export class State {
     private currentUptime: number;
     private actionType: ActionType | undefined;
 
-    constructor(server: PterodactylServer, resources: ServerResources | null) {
+    constructor(server: PterodactylServer, reading: ResourceReading) {
+        const resources = resourcesFrom(reading);
         this.server = server;
-        this.resources = resources;
+        this.resources = reading;
         this.startingStatus = resources?.attributes.current_state ?? '';
         this.currentStatus = this.startingStatus;
         this.currentUptime = resources?.attributes.resources.uptime ?? 0;
     }
 
-    getResources(): ServerResources | null {
+    getResources(): ResourceReading {
         return this.resources;
     }
 
@@ -116,8 +117,9 @@ export class State {
     }
 
     /** The uptime check catches a restart that began and finished between two polls. */
-    observe(resources: ServerResources | null): void {
-        this.resources = resources;
+    observe(reading: ResourceReading): void {
+        const resources = resourcesFrom(reading);
+        this.resources = reading;
         if (!resources) {
             return;
         }

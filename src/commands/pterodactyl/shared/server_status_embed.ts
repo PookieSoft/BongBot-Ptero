@@ -1,10 +1,10 @@
 import { EmbedBuilder } from 'discord.js';
-import { PterodactylServer, ServerResources } from './pterodactyl_api.js';
+import { resourcesFrom, PterodactylServer, ResourceReading } from './pterodactyl_api.js';
 import { STATES } from './state_manager.js';
 
 export function buildServerStatusEmbed(
     servers: PterodactylServer[],
-    resources: (ServerResources | null)[],
+    resources: ResourceReading[],
     description?: string
 ): EmbedBuilder {
     const embed = new EmbedBuilder()
@@ -27,7 +27,8 @@ export function buildServerStatusEmbed(
     return embed;
 }
 
-function formatServerField(resource: ServerResources | null): string {
+function formatServerField(reading: ResourceReading): string {
+    const resource = resourcesFrom(reading);
     const state = resource?.attributes.current_state || 'unknown';
     const statusEmoji = getStatusEmoji(state);
 

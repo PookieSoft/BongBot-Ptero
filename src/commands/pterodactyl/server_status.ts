@@ -6,7 +6,7 @@ import {
     fetchAllServerResources,
     sendServerCommand,
     PterodactylServer,
-    ServerResources,
+    ResourceReading,
 } from './shared/pterodactyl_api.js';
 import { buildServerStatusEmbed } from './shared/server_status_embed.js';
 import { buildServerControlComponents, disableAllComponents } from './shared/server_control_components.js';
@@ -278,7 +278,7 @@ export default class ServerStatus {
         servers: PterodactylServer[],
         url: string,
         apiKey: string
-    ): Promise<(ServerResources | null)[]> {
+    ): Promise<ResourceReading[]> {
         const resources = await fetchAllServerResources(this.caller, servers, url, apiKey);
         servers.forEach((server, index) => this.stateManager.attachState(server, resources[index]));
         return resources;
@@ -335,5 +335,5 @@ async function ephemeralFollowup(
 
 interface ServerSnapshot {
     servers: PterodactylServer[];
-    resources: (ServerResources | null)[];
+    resources: ResourceReading[];
 }
