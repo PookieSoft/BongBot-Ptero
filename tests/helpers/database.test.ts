@@ -14,6 +14,8 @@ const SERVER = {
     serverUrl: 'https://panel.example.com',
     apiKey: 'test-api-key',
 };
+// SERVER.apiKey as stored before the switch to openSqliteDatabase, encrypted with the key set in beforeEach
+const STORED_API_KEY = '8096a4d19bae4edce9ee4677f66878e2:a556f108914d3ef6155ca5072fc28841:7af39c619bda43bd32ddddbe';
 
 let tempDir: string;
 let db: InstanceType<typeof Database>;
@@ -54,6 +56,15 @@ describe('Database class', () => {
             db = new Database(TEST_DB_FILE);
 
             expect(db.getServersByUserId(SERVER.userId)).toHaveLength(1);
+        });
+
+        it('should read servers and decrypt API keys stored by an earlier release', () => {
+            const id = insertRaw({ ...SERVER, apiKey: STORED_API_KEY });
+            db.close();
+
+            db = new Database(TEST_DB_FILE);
+
+            expect(db.getServersByUserId(SERVER.userId)).toEqual([{ id, ...SERVER, createdAt: expect.any(String) }]);
         });
     });
 
