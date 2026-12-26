@@ -231,10 +231,10 @@ describe('StateManager', () => {
             expect(manager.managedServers()).toEqual([server]);
             expect(manager.currentStates([server])).toEqual([STATES.running]);
             expect(manager.currentResources([server])).toEqual([baseline]);
-            expect(manager.allComplete()).toBe(false);
+            expect(manager.progress()).toBe('pending');
 
             manager.observeAll([server], [resources(STATES.running, 100)]);
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
         });
 
         it("names one server or all of them as an action's targets", () => {
@@ -247,29 +247,28 @@ describe('StateManager', () => {
         });
 
         it.each([
-            ['unauthorized', true],
-            ['not_found', true],
-            ['address_rejected', false],
-            ['network', false],
-            ['unknown', false],
-        ] as const)('after a failed read (%s) settles without completing: %s', (failure, settled) => {
+            ['unauthorized', 'lost'],
+            ['not_found', 'lost'],
+            ['address_rejected', 'pending'],
+            ['network', 'pending'],
+            ['unknown', 'pending'],
+        ] as const)('after a failed read (%s) the action is %s', (failure, progress) => {
             manager.attachState(server, resources(STATES.offline));
             manager.trackState(server.attributes.identifier, 'start');
 
             manager.observeAll([server], [{ failure }]);
 
-            expect(manager.allSettled()).toBe(settled);
-            expect(manager.allComplete()).toBe(false);
+            expect(manager.progress()).toBe(progress);
         });
 
-        it('is no longer settled when a lost server can be read again', () => {
+        it('is pending again when a lost server can be read again', () => {
             manager.attachState(server, resources(STATES.offline));
             manager.trackState(server.attributes.identifier, 'start');
             manager.observeAll([server], [{ failure: 'not_found' }]);
 
             manager.observeAll([server], [resources(STATES.starting)]);
 
-            expect(manager.allSettled()).toBe(false);
+            expect(manager.progress()).toBe('pending');
         });
 
         it('hands back the last reading for every server it holds', () => {
@@ -325,7 +324,7 @@ describe('StateManager', () => {
         it('is complete while no action is being watched', () => {
             manager.attachState(server, resources(STATES.running, 1000));
 
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
         });
 
         it('waits on every watched server before it reports the action finished', () => {
@@ -335,15 +334,15 @@ describe('StateManager', () => {
             manager.trackState('other', 'start');
 
             manager.observeAll([server, other], [resources(STATES.running, 100), resources(STATES.starting)]);
-            expect(manager.allComplete()).toBe(false);
+            expect(manager.progress()).toBe('pending');
 
             manager.observeAll([other], [resources(STATES.running, 200)]);
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
         });
 
         it('ignores an action tracked against a server it does not hold', () => {
             expect(() => manager.trackState('unknown', 'start')).not.toThrow();
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
         });
     });
 
@@ -354,12 +353,12 @@ describe('StateManager', () => {
             manager.trackState('server-123', 'start');
             manager.trackState('other', 'start');
             manager.observeAll([server, other], [resources(STATES.running, 100), resources(STATES.offline)]);
-            expect(manager.allComplete()).toBe(false);
+            expect(manager.progress()).toBe('pending');
 
             manager.clearActions([other]);
 
             // `other` is no longer watched, and `server` is still tracked and finished.
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
             expect(manager.managedServers()).toEqual([server, other]);
         });
 

@@ -11,14 +11,17 @@ import {
 import { buildServerStatusEmbed } from './shared/server_status_embed.js';
 import { buildServerControlComponents, disableAllComponents } from './shared/server_control_components.js';
 import { controlValue, parseComponentInteraction } from './shared/component_id.js';
-import { StateManager, ActionType } from './shared/state_manager.js';
+import { StateManager, ActionProgress, ActionType } from './shared/state_manager.js';
 import type { Logger } from '@pookiesoft/bongbot-core';
 
 const ACTION_POLL_INTERVAL_MS = 500;
 const ACTION_TIMEOUT_MS = 60000;
-const ACTION_TIMEOUT_MESSAGE = `⚠️ Stopped watching after ${ACTION_TIMEOUT_MS / 1000} seconds. Run \`/pterodactyl manage\` to check again.`;
-const ACTION_LOST_MESSAGE =
-    '⚠️ Stopped watching because a server can no longer be read. Run `/pterodactyl manage` to check again.';
+/** Shown when the watch ends. An action still pending by then has run out of time. */
+const FINAL_PROGRESS_TO_LABEL: Record<ActionProgress, string> = {
+    complete: '✅ Action complete.',
+    lost: '⚠️ Stopped watching because a server can no longer be read. Run `/pterodactyl manage` to check again.',
+    pending: `⚠️ Stopped watching after ${ACTION_TIMEOUT_MS / 1000} seconds. Run \`/pterodactyl manage\` to check again.`,
+};
 const INVALID_CONTROL_MESSAGE = '❌ That control is not valid. Run `/pterodactyl manage` to open a new panel.';
 
 export default class ServerStatus {
@@ -227,20 +230,11 @@ export default class ServerStatus {
             const resources = await fetchAllServerResources(this.caller, servers, dbServer.serverUrl, dbServer.apiKey);
             this.stateManager.observeAll(servers, resources);
 
-            const complete = this.stateManager.allComplete();
-            const settled = this.stateManager.allSettled();
-            const pending = !settled && Date.now() < deadline;
-
-            let status: string;
-            if (pending) {
-                status = this.getActionMessage(context.action, context.identifier);
-            } else if (complete) {
-                status = '✅ Action complete.';
-            } else if (settled) {
-                status = ACTION_LOST_MESSAGE;
-            } else {
-                status = ACTION_TIMEOUT_MESSAGE;
-            }
+            const progress = this.stateManager.progress();
+            const pending = progress === 'pending' && Date.now() < deadline;
+            const status = pending
+                ? this.getActionMessage(context.action, context.identifier)
+                : FINAL_PROGRESS_TO_LABEL[progress];
 
             const description = [context.failureMessage, status].filter(Boolean).join('\n');
             const states = this.stateManager.currentStates(servers);

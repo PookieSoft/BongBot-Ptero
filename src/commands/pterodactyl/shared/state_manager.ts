@@ -11,6 +11,7 @@ export enum STATES {
 const LASTING_FAILURES: readonly FailureReason[] = ['unauthorized', 'not_found'];
 
 export type ActionType = 'start' | 'stop' | 'restart';
+export type ActionProgress = 'pending' | 'complete' | 'lost';
 
 /**
  * Manage the state of servers and track updates
@@ -69,13 +70,11 @@ export class StateManager {
         servers.forEach((server, index) => this.states.get(server.attributes.identifier)?.observe(resources[index]));
     }
 
-    allComplete(): boolean {
-        return [...this.states.values()].every((state) => !state.isWatched() || state.isComplete());
-    }
-
-    /** True once every watched server is complete or can no longer be read, so polling again is pointless. */
-    allSettled(): boolean {
-        return [...this.states.values()].every((state) => !state.isWatched() || state.isComplete() || state.isLost());
+    /** Lost means every unfinished server can no longer be read, so polling again is pointless. */
+    progress(): ActionProgress {
+        const unfinished = [...this.states.values()].filter((state) => state.isWatched() && !state.isComplete());
+        if (unfinished.length === 0) return 'complete';
+        return unfinished.every((state) => state.isLost()) ? 'lost' : 'pending';
     }
 
     flushState(): void {
