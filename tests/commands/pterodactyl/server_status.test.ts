@@ -909,6 +909,47 @@ describe('server_status command', () => {
             );
         });
 
+        describe('when the registration belongs to another user', () => {
+            const otherUsersServer = {
+                id: 2,
+                userId: 'other-user',
+                serverName: 'Other Server',
+                serverUrl: testServerUrl,
+                apiKey: 'other-api-key',
+            };
+
+            it('should report it as not found and send no command', async () => {
+                const post = vi.spyOn(caller, 'post');
+                await openPanel(mockMessage);
+                mockGetServerById.mockReturnValue(otherUsersServer);
+                const interaction = actionInteraction('stop');
+
+                await finishAction(collectorCallbacks['collect'](interaction));
+
+                expect(interaction.followUp).toHaveBeenLastCalledWith({
+                    content: '❌ Server configuration not found.',
+                    ephemeral: true,
+                });
+                expect(post).not.toHaveBeenCalled();
+            });
+
+            it('should not show its servers when refreshing after an error', async () => {
+                await openPanel(mockMessage);
+                mockGetServerById
+                    .mockImplementationOnce(() => {
+                        throw new Error('Database error');
+                    })
+                    .mockReturnValue(otherUsersServer);
+                const get = vi.spyOn(caller, 'get');
+                const interaction = actionInteraction('stop');
+
+                await finishAction(collectorCallbacks['collect'](interaction));
+
+                expect(get).not.toHaveBeenCalled();
+                expect(renderedStates(interaction)).toEqual([]);
+            });
+        });
+
         it('should handle collector error gracefully', async () => {
             mockGetServerById.mockImplementation(() => {
                 throw new Error('Database error');

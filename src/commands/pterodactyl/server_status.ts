@@ -111,7 +111,7 @@ export default class ServerStatus {
                     components: disableAllComponents(message.components),
                 });
 
-                const dbServer = this.db.getServerById(dbServerId);
+                const dbServer = this.findOwnServer(componentInteraction, dbServerId);
 
                 if (!dbServer) {
                     await ephemeralFollowup(componentInteraction, '❌ Server configuration not found.');
@@ -136,6 +136,14 @@ export default class ServerStatus {
             });
             this.cancelled = true;
         });
+    }
+
+    private findOwnServer(
+        componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
+        dbServerId: number
+    ): StoredPterodactylServer | undefined {
+        const dbServer = this.db.getServerById(dbServerId);
+        return dbServer?.userId === componentInteraction.user.id ? dbServer : undefined;
     }
 
     private getActionMessage(action: ActionType, identifier: string): string {
@@ -281,7 +289,7 @@ export default class ServerStatus {
         dbServerId: number
     ): Promise<void> {
         try {
-            const dbServer = this.db.getServerById(dbServerId);
+            const dbServer = this.findOwnServer(componentInteraction, dbServerId);
 
             if (!dbServer) {
                 return;
