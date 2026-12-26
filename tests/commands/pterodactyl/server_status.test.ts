@@ -645,6 +645,8 @@ describe('server_status command', () => {
             ['a menu with no selected value', { isStringSelectMenu: () => true, values: [] }],
             ['a button with a missing action', { customId: 'server_control:1:server-123' }],
             ['a button with a malformed database ID', { customId: 'server_control:1abc:server-123:stop' }],
+            ['a button with an unsupported action', { customId: 'server_control:1:server-123:kill' }],
+            ['a button that starts all servers', { customId: 'server_control:1:all:start' }],
         ])('should reject %s and leave the panel in place', async (_label, component) => {
             const post = vi.spyOn(caller, 'post');
             await openPanel(mockMessage);

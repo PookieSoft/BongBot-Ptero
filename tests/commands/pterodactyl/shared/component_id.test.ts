@@ -57,6 +57,14 @@ describe('parseComponentInteraction', () => {
             expect(parseComponentInteraction(menu([`${dbServerId}:server-123:stop`]))).toBeUndefined();
         }
     );
+
+    it.each(['kill', 'STOP', 'toString', ''])('should reject the action "%s"', (action) => {
+        expect(parseComponentInteraction(menu([`1:server-123:${action}`]))).toBeUndefined();
+    });
+
+    it.each(['start', 'restart'])('should reject %s for all servers', (action) => {
+        expect(parseComponentInteraction(button(`server_control:1:all:${action}`))).toBeUndefined();
+    });
 });
 
 function button(customId: string): ButtonInteraction {
