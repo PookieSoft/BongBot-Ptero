@@ -221,7 +221,6 @@ describe('server_status command', () => {
                 userId: 'test-user-123',
                 serverName: 'My Server',
                 serverUrl: testServerUrl,
-                apiKey: testApiKey,
             },
         ]);
 
@@ -325,14 +324,12 @@ describe('server_status command', () => {
                     userId: 'test-user-123',
                     serverName: 'Server 1',
                     serverUrl: testServerUrl,
-                    apiKey: testApiKey,
                 },
                 {
                     id: 2,
                     userId: 'test-user-123',
                     serverName: 'Server 2',
                     serverUrl: testServerUrl,
-                    apiKey: testApiKey,
                 },
             ]);
         });

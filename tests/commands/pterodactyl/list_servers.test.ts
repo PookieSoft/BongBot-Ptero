@@ -59,14 +59,12 @@ describe('list_servers command', () => {
                     userId: 'test-user-123',
                     serverName: 'Server 1',
                     serverUrl: 'https://panel1.example.com',
-                    apiKey: 'key1',
                 },
                 {
                     id: 2,
                     userId: 'test-user-123',
                     serverName: 'Server 2',
                     serverUrl: 'https://panel2.example.com',
-                    apiKey: 'key2',
                 },
             ];
 
@@ -112,7 +110,6 @@ describe('list_servers command', () => {
                     userId: 'test-user-123',
                     serverName: 'My Server',
                     serverUrl: 'https://panel.example.com',
-                    apiKey: 'api-key-123',
                 },
             ];
 
@@ -154,21 +151,18 @@ describe('list_servers command', () => {
                     userId: 'test-user-123',
                     serverName: 'Production Server',
                     serverUrl: 'https://prod.example.com',
-                    apiKey: 'key1',
                 },
                 {
                     id: 2,
                     userId: 'test-user-123',
                     serverName: 'Development Server',
                     serverUrl: 'https://dev.example.com',
-                    apiKey: 'key2',
                 },
                 {
                     id: 3,
                     userId: 'test-user-123',
                     serverName: 'Test Server',
                     serverUrl: 'https://test.example.com',
-                    apiKey: 'key3',
                 },
             ];
 
