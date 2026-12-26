@@ -641,6 +641,33 @@ describe('server_status command', () => {
             });
         });
 
+        it.each([
+            ['a menu with no selected value', { isStringSelectMenu: () => true, values: [] }],
+            ['a button with a missing action', { customId: 'server_control:1:server-123' }],
+        ])('should reject %s and leave the panel in place', async (_label, component) => {
+            const post = vi.spyOn(caller, 'post');
+            await openPanel(mockMessage);
+            const interaction = { ...actionInteraction('stop'), ...component };
+
+            await finishAction(collectorCallbacks['collect'](interaction));
+
+            expect(interaction.followUp.mock.calls).toEqual([
+                [
+                    {
+                        content: '❌ That control is not valid. Run `/pterodactyl manage` to open a new panel.',
+                        ephemeral: true,
+                    },
+                ],
+            ]);
+            expect(interaction.editReply).not.toHaveBeenCalled();
+            expect(mockGetServerById).not.toHaveBeenCalled();
+            expect(post).not.toHaveBeenCalled();
+            expect(mockLogger.error).toHaveBeenCalledWith(
+                expect.objectContaining({ message: expect.stringContaining('Invalid manage control') }),
+                mockInteraction
+            );
+        });
+
         it('should reject interactions from different users', async () => {
             await openPanel(mockMessage);
 

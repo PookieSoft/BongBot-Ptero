@@ -17,6 +17,7 @@ import type { Logger } from '@pookiesoft/bongbot-core';
 const ACTION_POLL_INTERVAL_MS = 500;
 const ACTION_TIMEOUT_MS = 60000;
 const ACTION_TIMEOUT_MESSAGE = `⚠️ Stopped watching after ${ACTION_TIMEOUT_MS / 1000} seconds. Run \`/pterodactyl manage\` to check again.`;
+const INVALID_CONTROL_MESSAGE = '❌ That control is not valid. Run `/pterodactyl manage` to open a new panel.';
 
 export default class ServerStatus {
     private db: Database;
@@ -92,7 +93,16 @@ export default class ServerStatus {
 
             await componentInteraction.deferUpdate();
 
-            const { dbServerId, identifier, action } = parseComponentInteraction(componentInteraction);
+            const request = parseComponentInteraction(componentInteraction);
+            if (!request) {
+                const received = componentInteraction.isStringSelectMenu()
+                    ? componentInteraction.values
+                    : componentInteraction.customId;
+                this._logger.error(new Error(`Invalid manage control: ${JSON.stringify(received)}`), interaction);
+                await ephemeralFollowup(componentInteraction, INVALID_CONTROL_MESSAGE);
+                return;
+            }
+            const { dbServerId, identifier, action } = request;
 
             await ephemeralFollowup(componentInteraction, this.getActionMessage(action, identifier));
 

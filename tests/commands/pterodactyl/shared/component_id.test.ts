@@ -26,6 +26,30 @@ describe('parseComponentInteraction', () => {
             action: 'stop',
         });
     });
+
+    it('should reject a menu with no selected value', () => {
+        expect(parseComponentInteraction(menu([]))).toBeUndefined();
+    });
+
+    it.each([
+        ['another prefix', 'other_control:1:server-123:stop'],
+        ['no prefix', '1:server-123:stop'],
+        ['no action', 'server_control:1:server-123'],
+        ['an extra field', 'server_control:1:server-123:stop:now'],
+        ['an empty identifier', 'server_control:1::stop'],
+        ['an empty ID', ''],
+    ])('should reject a button with %s', (_label, customId) => {
+        expect(parseComponentInteraction(button(customId))).toBeUndefined();
+    });
+
+    it.each([
+        ['no action', '1:server-123'],
+        ['an extra field', '1:server-123:stop:now'],
+        ['an empty identifier', '1::stop'],
+        ['an empty value', ''],
+    ])('should reject a menu option with %s', (_label, value) => {
+        expect(parseComponentInteraction(menu([value]))).toBeUndefined();
+    });
 });
 
 function button(customId: string): ButtonInteraction {
