@@ -5,6 +5,7 @@ import {
 } from '../../../../src/commands/pterodactyl/shared/server_control_components.js';
 import type {
     PterodactylServer,
+    ResourceReading,
     ServerResources,
 } from '../../../../src/commands/pterodactyl/shared/pterodactyl_api.js';
 
@@ -96,9 +97,9 @@ describe('serverControlComponents', () => {
             expect(rows).toBeDefined();
         });
 
-        it('should handle null resources', () => {
+        it('should handle a failed resource read', () => {
             const servers = [createServer(1)];
-            const resources: (ServerResources | null)[] = [null];
+            const resources: ResourceReading[] = [{ failure: 'unknown' }];
             const dbServerId = 1;
 
             const rows = buildServerControlComponents(servers, resources, dbServerId);

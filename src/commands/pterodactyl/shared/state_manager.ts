@@ -11,6 +11,7 @@ export enum STATES {
 const LASTING_FAILURES: readonly FailureReason[] = ['unauthorized', 'not_found'];
 
 export type ActionType = 'start' | 'stop' | 'restart';
+export type ActionProgress = 'pending' | 'complete' | 'lost';
 
 /**
  * Manage the state of servers and track updates
@@ -45,37 +46,33 @@ export class StateManager {
         return states;
     }
 
-    currentResources(servers?: PterodactylServer[]): ResourceReading[] {
-        const states: ResourceReading[] = [];
-        if (servers) {
-            servers.forEach((server) =>
-                states.push(this.states.get(server.attributes.identifier)?.getResources() ?? null)
-            );
-            return states;
-        }
-        this.states.forEach((state) => states.push(state.getResources()));
-        return states;
+    currentResources(): ResourceReading[] {
+        return [...this.states.values()].map((state) => state.getResources());
     }
 
     trackState(identifier: string, action: ActionType): void {
         this.states.get(identifier)?.track(action);
     }
 
+    /** Stops watching the targets and makes their last reading the baseline for the next action. */
     clearActions(targets: PterodactylServer[]): void {
-        targets.forEach((target) => this.states.get(target.attributes.identifier)?.clearAction());
+        targets.forEach((target) => {
+            const state = this.states.get(target.attributes.identifier);
+            if (!state) return;
+            state.clearAction();
+            this.attachState(target, state.getResources());
+        });
     }
 
     observeAll(servers: PterodactylServer[], resources: ResourceReading[]): void {
         servers.forEach((server, index) => this.states.get(server.attributes.identifier)?.observe(resources[index]));
     }
 
-    allComplete(): boolean {
-        return [...this.states.values()].every((state) => !state.isWatched() || state.isComplete());
-    }
-
-    /** True once every watched server is complete or can no longer be read, so polling again is pointless. */
-    allSettled(): boolean {
-        return [...this.states.values()].every((state) => !state.isWatched() || state.isComplete() || state.isLost());
+    /** Lost means every unfinished server can no longer be read, so polling again is pointless. */
+    progress(): ActionProgress {
+        const unfinished = [...this.states.values()].filter((state) => state.isWatched() && !state.isComplete());
+        if (unfinished.length === 0) return 'complete';
+        return unfinished.every((state) => state.isLost()) ? 'lost' : 'pending';
     }
 
     flushState(): void {
@@ -141,8 +138,7 @@ export class State {
     }
 
     isLost(): boolean {
-        const reading = this.resources;
-        return reading !== null && 'failure' in reading && LASTING_FAILURES.includes(reading.failure);
+        return 'failure' in this.resources && LASTING_FAILURES.includes(this.resources.failure);
     }
 
     isComplete(): boolean {

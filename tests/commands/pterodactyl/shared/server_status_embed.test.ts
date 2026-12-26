@@ -64,10 +64,4 @@ describe('server status embed', () => {
 
         expect(embed.data.fields?.[0].value).toBe(`⚪ **Status:** unknown\n⚠️ ${reason}`);
     });
-
-    it('gives no reason for a server that has not been read', () => {
-        const embed = buildServerStatusEmbed([server], [null]);
-
-        expect(embed.data.fields?.[0].value).toBe('⚪ **Status:** unknown');
-    });
 });

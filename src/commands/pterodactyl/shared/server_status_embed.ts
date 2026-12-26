@@ -53,7 +53,7 @@ function formatServerField(reading: ResourceReading): string {
         value += `\n⏱️ **Uptime:** ${uptime}`;
     }
 
-    if (reading && 'failure' in reading) {
+    if ('failure' in reading) {
         value += `\n⚠️ ${FAILURE_REASON_TO_LABEL[reading.failure]}`;
     }
 

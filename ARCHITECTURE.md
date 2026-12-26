@@ -210,7 +210,7 @@ class PollService {
 
 Buttons carry `server_control:<dbServerId>:<identifier>:<action>`. Menu options carry the same value without the prefix. `parseComponentInteraction` checks it before any database lookup or panel request.
 
-- **Allowed actions**: one server accepts `start`, `stop` and `restart`. The identifier `all` accepts only `stop`, because "Stop All Servers" is the only bulk button. A new bulk button also needs its action added to `ALL_SERVERS_ACTIONS`.
+- **Allowed actions**: one server accepts `start`, `stop` and `restart`. The identifier `all` accepts only `stop`, because "Stop All Servers" is the only bulk button. A new bulk button also needs its action allowed in `parseComponentInteraction`.
 - **Malformed values**: the user gets a private message telling them to run `/pterodactyl manage` again, and the value is logged. The panel's controls stay enabled, so the other controls still work.
 - **Ownership**: the registration must belong to the user who clicked. If it belongs to someone else, the reply is the same as for a missing one. Discord only returns IDs that the bot put on the message, so this is an extra safeguard with no known exploit behind it.
 

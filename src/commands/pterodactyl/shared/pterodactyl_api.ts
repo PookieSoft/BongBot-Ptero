@@ -13,7 +13,7 @@ export async function fetchServerResources(
     identifier: string,
     serverUrl: string,
     apiKey: string
-): Promise<ServerResources | ResourceFailure> {
+): Promise<ResourceReading> {
     try {
         await caller.validateServerSSRF(serverUrl);
     } catch {
@@ -34,7 +34,7 @@ export async function fetchAllServerResources(
     servers: PterodactylServer[],
     serverUrl: string,
     apiKey: string
-): Promise<(ServerResources | ResourceFailure)[]> {
+): Promise<ResourceReading[]> {
     return Promise.all(
         servers.map((server) => fetchServerResources(caller, server.attributes.identifier, serverUrl, apiKey))
     );
@@ -57,8 +57,8 @@ export async function sendServerCommand(
     }
 }
 
-export function resourcesFrom(reading: ResourceReading | undefined): ServerResources | null {
-    return reading && 'attributes' in reading ? reading : null;
+export function resourcesFrom(reading: ResourceReading): ServerResources | undefined {
+    return 'attributes' in reading ? reading : undefined;
 }
 
 function failureReason(error: unknown): FailureReason {
@@ -104,8 +104,7 @@ export interface ResourceFailure {
     failure: FailureReason;
 }
 
-/** Null means the server has not been read. */
-export type ResourceReading = ServerResources | ResourceFailure | null;
+export type ResourceReading = ServerResources | ResourceFailure;
 
 interface ApiResponse<T> {
     data: T[];

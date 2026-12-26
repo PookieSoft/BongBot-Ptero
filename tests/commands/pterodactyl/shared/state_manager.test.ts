@@ -1,6 +1,7 @@
 import { StateManager, State, STATES } from '../../../../src/commands/pterodactyl/shared/state_manager.js';
 import type {
     PterodactylServer,
+    ResourceFailure,
     ServerResources,
 } from '../../../../src/commands/pterodactyl/shared/pterodactyl_api.js';
 
@@ -15,6 +16,8 @@ const other: PterodactylServer = {
 const gone: PterodactylServer = {
     attributes: { identifier: 'gone', name: 'Gone', description: '' },
 };
+
+const FAILED_READ: ResourceFailure = { failure: 'unknown' };
 
 function resources(current_state: string, uptime = 0): ServerResources {
     return {
@@ -36,14 +39,14 @@ describe('State', () => {
         });
 
         it('treats a missing baseline read as an empty status', () => {
-            const state = new State(server, null);
+            const state = new State(server, FAILED_READ);
 
             expect(state.getStatus()).toBe('');
-            expect(state.getResources()).toBeNull();
+            expect(state.getResources()).toEqual(FAILED_READ);
         });
 
         it('reads any status as a change when the baseline read was missing', () => {
-            const state = new State(server, null);
+            const state = new State(server, FAILED_READ);
             state.track('restart');
 
             state.observe(resources(STATES.running, 800));
@@ -167,10 +170,10 @@ describe('State', () => {
             state.track('start');
             state.observe(resources(STATES.running, 1000));
 
-            state.observe(null);
+            state.observe(FAILED_READ);
 
             expect(state.getStatus()).toBe(STATES.running);
-            expect(state.getResources()).toBeNull();
+            expect(state.getResources()).toEqual(FAILED_READ);
             expect(state.isComplete()).toBe(true);
         });
     });
@@ -226,15 +229,15 @@ describe('StateManager', () => {
             manager.attachState(server, baseline);
             manager.trackState(server.attributes.identifier, 'restart');
 
-            manager.attachState(server, null);
+            manager.attachState(server, FAILED_READ);
 
             expect(manager.managedServers()).toEqual([server]);
             expect(manager.currentStates([server])).toEqual([STATES.running]);
-            expect(manager.currentResources([server])).toEqual([baseline]);
-            expect(manager.allComplete()).toBe(false);
+            expect(manager.currentResources()).toEqual([baseline]);
+            expect(manager.progress()).toBe('pending');
 
             manager.observeAll([server], [resources(STATES.running, 100)]);
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
         });
 
         it("names one server or all of them as an action's targets", () => {
@@ -247,45 +250,35 @@ describe('StateManager', () => {
         });
 
         it.each([
-            ['unauthorized', true],
-            ['not_found', true],
-            ['address_rejected', false],
-            ['network', false],
-            ['unknown', false],
-        ] as const)('after a failed read (%s) settles without completing: %s', (failure, settled) => {
+            ['unauthorized', 'lost'],
+            ['not_found', 'lost'],
+            ['address_rejected', 'pending'],
+            ['network', 'pending'],
+            ['unknown', 'pending'],
+        ] as const)('after a failed read (%s) the action is %s', (failure, progress) => {
             manager.attachState(server, resources(STATES.offline));
             manager.trackState(server.attributes.identifier, 'start');
 
             manager.observeAll([server], [{ failure }]);
 
-            expect(manager.allSettled()).toBe(settled);
-            expect(manager.allComplete()).toBe(false);
+            expect(manager.progress()).toBe(progress);
         });
 
-        it('is no longer settled when a lost server can be read again', () => {
+        it('is pending again when a lost server can be read again', () => {
             manager.attachState(server, resources(STATES.offline));
             manager.trackState(server.attributes.identifier, 'start');
             manager.observeAll([server], [{ failure: 'not_found' }]);
 
             manager.observeAll([server], [resources(STATES.starting)]);
 
-            expect(manager.allSettled()).toBe(false);
+            expect(manager.progress()).toBe('pending');
         });
 
         it('hands back the last reading for every server it holds', () => {
             manager.attachState(server, resources(STATES.running, 1000));
-            manager.attachState(other, null);
+            manager.attachState(other, FAILED_READ);
 
-            expect(manager.currentResources()).toEqual([resources(STATES.running, 1000), null]);
-        });
-
-        it('returns requested readings in order with null for missing readings or unknown servers', () => {
-            const baseline = resources(STATES.running, 1000);
-            manager.attachState(server, baseline);
-            manager.attachState(other, null);
-
-            expect(manager.currentResources([other, gone, server])).toEqual([null, null, baseline]);
-            expect(manager.currentResources([])).toEqual([]);
+            expect(manager.currentResources()).toEqual([resources(STATES.running, 1000), FAILED_READ]);
         });
 
         it('reads an empty status for a server it does not hold', () => {
@@ -325,7 +318,7 @@ describe('StateManager', () => {
         it('is complete while no action is being watched', () => {
             manager.attachState(server, resources(STATES.running, 1000));
 
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
         });
 
         it('waits on every watched server before it reports the action finished', () => {
@@ -335,15 +328,15 @@ describe('StateManager', () => {
             manager.trackState('other', 'start');
 
             manager.observeAll([server, other], [resources(STATES.running, 100), resources(STATES.starting)]);
-            expect(manager.allComplete()).toBe(false);
+            expect(manager.progress()).toBe('pending');
 
             manager.observeAll([other], [resources(STATES.running, 200)]);
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
         });
 
         it('ignores an action tracked against a server it does not hold', () => {
             expect(() => manager.trackState('unknown', 'start')).not.toThrow();
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
         });
     });
 
@@ -354,12 +347,12 @@ describe('StateManager', () => {
             manager.trackState('server-123', 'start');
             manager.trackState('other', 'start');
             manager.observeAll([server, other], [resources(STATES.running, 100), resources(STATES.offline)]);
-            expect(manager.allComplete()).toBe(false);
+            expect(manager.progress()).toBe('pending');
 
             manager.clearActions([other]);
 
             // `other` is no longer watched, and `server` is still tracked and finished.
-            expect(manager.allComplete()).toBe(true);
+            expect(manager.progress()).toBe('complete');
             expect(manager.managedServers()).toEqual([server, other]);
         });
 
