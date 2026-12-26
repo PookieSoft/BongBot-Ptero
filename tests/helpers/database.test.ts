@@ -66,7 +66,7 @@ describe('Database class', () => {
 
             db = new Database(TEST_DB_FILE);
 
-            expect(db.getServersByUserId(SERVER.userId)).toEqual([{ id, ...SERVER, createdAt: expect.any(String) }]);
+            expect(db.getServerById(id)).toEqual({ id, ...SERVER, createdAt: expect.any(String) });
         });
 
         it('should create the data folder when it is missing', () => {
@@ -160,15 +160,15 @@ describe('Database class', () => {
     });
 
     describe('getServersByUserId', () => {
-        it('should return every server for the user with decrypted API keys', () => {
-            db.addServer({ ...SERVER, serverName: 'Server 1', serverUrl: 'https://one.example.com', apiKey: 'key1' });
-            db.addServer({ ...SERVER, serverName: 'Server 2', serverUrl: 'https://two.example.com', apiKey: 'key2' });
+        it('should return every server for the user without its API key, even if a key cannot be decrypted', () => {
+            const { userId, serverName, serverUrl } = SERVER;
+            const id = db.addServer(SERVER);
+            const broken = { userId, serverName: 'Broken', serverUrl: 'https://broken.example.com' };
+            const brokenId = insertRaw({ ...broken, apiKey: 'bad' });
 
-            const servers = db.getServersByUserId(SERVER.userId);
-
-            expect(servers.map((s) => [s.serverName, s.apiKey])).toEqual([
-                ['Server 1', 'key1'],
-                ['Server 2', 'key2'],
+            expect(db.getServersByUserId(userId)).toEqual([
+                { id, userId, serverName, serverUrl },
+                { id: brokenId, ...broken },
             ]);
         });
 
@@ -226,7 +226,7 @@ describe('Database class', () => {
         it('should update the server URL', () => {
             db.updateServer(SERVER.userId, SERVER.serverName, { serverUrl: 'https://new.example.com' });
 
-            const [server] = db.getServersByUserId(SERVER.userId);
+            const server = db.getServerByName(SERVER.userId, SERVER.serverName)!;
             expect(server.serverUrl).toBe('https://new.example.com');
             expect(server.apiKey).toBe(SERVER.apiKey);
         });
@@ -234,7 +234,7 @@ describe('Database class', () => {
         it('should update the API key and keep it encrypted', () => {
             db.updateServer(SERVER.userId, SERVER.serverName, { apiKey: 'new-api-key' });
 
-            const [server] = db.getServersByUserId(SERVER.userId);
+            const server = db.getServerByName(SERVER.userId, SERVER.serverName)!;
             const [row] = readRaw('SELECT apiKey FROM pterodactyl_servers WHERE id = ?', [server.id]);
             expect(server.apiKey).toBe('new-api-key');
             expect(row.apiKey).not.toBe('new-api-key');
@@ -246,7 +246,7 @@ describe('Database class', () => {
                 apiKey: 'new-api-key',
             });
 
-            const [server] = db.getServersByUserId(SERVER.userId);
+            const server = db.getServerByName(SERVER.userId, SERVER.serverName)!;
             expect(server).toMatchObject({ serverUrl: 'https://new.example.com', apiKey: 'new-api-key' });
         });
 
