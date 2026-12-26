@@ -2,6 +2,7 @@ import { ChatInputCommandInteraction, ButtonInteraction, Message, StringSelectMe
 import Database, { StoredPterodactylServer } from '../../helpers/database.js';
 import { buildError, Caller } from '@pookiesoft/bongbot-core';
 import {
+    delay,
     fetchServers,
     fetchAllServerResources,
     fetchServerResources,
@@ -171,7 +172,7 @@ export default class ServerStatus {
         await this.baselineServers(dbServer, identifier);
         const results = await mapInBatches(this.stateManager.targets(identifier), async (server) => ({
             server,
-            success: await sendServerCommand(
+            failure: await sendServerCommand(
                 this.caller,
                 server.attributes.identifier,
                 action,
@@ -183,23 +184,25 @@ export default class ServerStatus {
         // Tracked after the send, so the baseline is the reading from before the command. A server
         // whose command failed keeps its place on the panel, untracked.
         const failed: string[] = [];
-        for (const { server, success } of results) {
-            if (success) {
+        let retryAfterSeconds = 0;
+        for (const { server, failure } of results) {
+            if (!failure) {
                 this.stateManager.trackState(server.attributes.identifier, action);
                 continue;
             }
             failed.push(server.attributes.name);
+            retryAfterSeconds = Math.max(retryAfterSeconds, failure.retryAfterSeconds ?? 0);
             this._logger.debug(
                 `Failed to ${action} server: ${server.attributes.identifier} (${server.attributes.name})`
             );
         }
 
-        const failureMessage = buildFailureMessage(action, identifier, failed);
+        const failureMessage = buildFailureMessage(action, identifier, failed, retryAfterSeconds);
         if (failureMessage) {
             await ephemeralFollowup(componentInteraction, failureMessage);
         }
 
-        if (!results.some((result) => result.success)) {
+        if (failed.length === results.length) {
             await this.refreshStatus(componentInteraction, dbServer.id);
             return;
         }
@@ -322,14 +325,19 @@ export default class ServerStatus {
     }
 }
 
-function buildFailureMessage(action: ActionType, identifier: string, names: string[]): string {
+function buildFailureMessage(
+    action: ActionType,
+    identifier: string,
+    names: string[],
+    retryAfterSeconds: number
+): string {
     if (names.length === 0) return '';
-    if (identifier === 'all') return `⚠️ Failed to ${action} ${names.length} server(s): ${names.join(', ')}`;
-    return '❌ Failed to control server.';
-}
-
-function delay(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+    const message =
+        identifier === 'all'
+            ? `⚠️ Failed to ${action} ${names.length} server(s): ${names.join(', ')}`
+            : '❌ Failed to control server.';
+    if (retryAfterSeconds === 0) return message;
+    return `${message}\nThe panel is limiting requests. Try again in ${retryAfterSeconds}s.`;
 }
 
 async function ephemeralFollowup(

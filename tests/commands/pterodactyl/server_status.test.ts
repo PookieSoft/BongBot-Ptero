@@ -783,6 +783,59 @@ describe('server_status command', () => {
             expect(reads).toHaveLength(3);
         });
 
+        it('sends a limited command again after the wait the panel asks for', async () => {
+            serveServers(['busy'], (_name, read) => (read > 2 ? 'offline' : 'running'));
+            const sentAt: number[] = [];
+            vi.spyOn(caller, 'post').mockImplementation(async () => {
+                sentAt.push(Date.now());
+                if (sentAt.length === 1) throw new MockHttpError(429, 'Network response was not ok', 15);
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(sentAt).toHaveLength(2);
+            expect(sentAt[1] - sentAt[0]).toBeGreaterThanOrEqual(15000);
+            expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.description).toBe('✅ Action complete.');
+        });
+
+        it.each([
+            [
+                'is too long',
+                'busy',
+                16,
+                1,
+                '❌ Failed to control server.\nThe panel is limiting requests. Try again in 16s.',
+            ],
+            [
+                'does not help',
+                'busy',
+                2,
+                2,
+                '❌ Failed to control server.\nThe panel is limiting requests. Try again in 2s.',
+            ],
+            [
+                'is too long for a bulk stop',
+                'all',
+                16,
+                1,
+                '⚠️ Failed to stop 1 server(s): busy\nThe panel is limiting requests. Try again in 16s.',
+            ],
+        ])('reports a limited command when the wait %s', async (_label, identifier, retryAfter, attempts, message) => {
+            serveServers(['busy'], () => 'running');
+            const post = vi
+                .spyOn(caller, 'post')
+                .mockRejectedValue(new MockHttpError(429, 'Network response was not ok', retryAfter));
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: `server_control:1:${identifier}:stop` };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(post).toHaveBeenCalledTimes(attempts);
+            expect(component.followUp).toHaveBeenLastCalledWith({ content: message, ephemeral: true });
+        });
+
         it('should setup a collector with correct timeout', async () => {
             await openPanel(mockMessage);
 

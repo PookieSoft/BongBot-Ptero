@@ -3,6 +3,8 @@ import { Caller, HttpError } from '@pookiesoft/bongbot-core';
 const MAX_CONCURRENT_REQUESTS = 5;
 /** Used when a rate limited response does not say how long to wait. */
 const DEFAULT_RETRY_AFTER_SECONDS = 5;
+/** A command is reported as failed instead of waiting longer than this. */
+const MAX_COMMAND_WAIT_SECONDS = 15;
 
 export async function fetchServers(caller: Caller, serverUrl: string, apiKey: string): Promise<PterodactylServer[]> {
     await caller.validateServerSSRF(serverUrl);
@@ -54,21 +56,33 @@ export async function mapInBatches<T, R>(items: T[], request: (item: T) => Promi
     return results;
 }
 
+/** Returns undefined once the panel accepts the command. Sends a limited command once more if the wait is short. */
 export async function sendServerCommand(
     caller: Caller,
     identifier: string,
     signal: 'start' | 'stop' | 'restart',
     serverUrl: string,
-    apiKey: string
-): Promise<boolean> {
+    apiKey: string,
+    canRetry = true
+): Promise<ResourceFailure | undefined> {
     try {
         await caller.validateServerSSRF(serverUrl);
         const headers = buildHeaders(apiKey);
         await caller.post(serverUrl, `/api/client/servers/${identifier}/power`, headers, { signal });
-        return true;
-    } catch {
-        return false;
+        return undefined;
+    } catch (error) {
+        const failure = resourceFailure(error);
+        const { retryAfterSeconds } = failure;
+        if (!canRetry || retryAfterSeconds === undefined || retryAfterSeconds > MAX_COMMAND_WAIT_SECONDS) {
+            return failure;
+        }
+        await delay(retryAfterSeconds * 1000);
+        return sendServerCommand(caller, identifier, signal, serverUrl, apiKey, false);
     }
+}
+
+export function delay(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export function resourcesFrom(reading: ResourceReading): ServerResources | undefined {
