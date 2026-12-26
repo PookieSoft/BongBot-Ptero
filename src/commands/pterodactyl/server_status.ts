@@ -10,7 +10,7 @@ import {
 } from './shared/pterodactyl_api.js';
 import { buildServerStatusEmbed } from './shared/server_status_embed.js';
 import { buildServerControlComponents, disableAllComponents } from './shared/server_control_components.js';
-import { parseComponentInteraction } from './shared/component_id.js';
+import { controlValue, parseComponentInteraction } from './shared/component_id.js';
 import { StateManager, ActionType } from './shared/state_manager.js';
 import type { Logger } from '@pookiesoft/bongbot-core';
 
@@ -97,10 +97,8 @@ export default class ServerStatus {
 
             const request = parseComponentInteraction(componentInteraction);
             if (!request) {
-                const received = componentInteraction.isStringSelectMenu()
-                    ? componentInteraction.values
-                    : componentInteraction.customId;
-                this._logger.error(new Error(`Invalid manage control: ${JSON.stringify(received)}`), interaction);
+                const received = controlValue(componentInteraction);
+                this._logger.error(new Error(`Invalid manage control: "${received}"`), interaction);
                 await ephemeralFollowup(componentInteraction, INVALID_CONTROL_MESSAGE);
                 return;
             }

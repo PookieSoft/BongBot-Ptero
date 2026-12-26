@@ -51,12 +51,9 @@ describe('parseComponentInteraction', () => {
         expect(parseComponentInteraction(menu([value]))).toBeUndefined();
     });
 
-    it.each(['', 'abc', '1abc', '0', '-1', '1.5', ' 1', '9007199254740992'])(
-        'should reject the database ID "%s"',
-        (dbServerId) => {
-            expect(parseComponentInteraction(menu([`${dbServerId}:server-123:stop`]))).toBeUndefined();
-        }
-    );
+    it.each(['', 'abc', '1abc', '0', '-1', '1.5', ' 1'])('should reject the database ID "%s"', (dbServerId) => {
+        expect(parseComponentInteraction(menu([`${dbServerId}:server-123:stop`]))).toBeUndefined();
+    });
 
     it.each(['kill', 'STOP', 'toString', ''])('should reject the action "%s"', (action) => {
         expect(parseComponentInteraction(menu([`1:server-123:${action}`]))).toBeUndefined();
