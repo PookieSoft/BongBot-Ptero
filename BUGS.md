@@ -179,9 +179,6 @@ message.createMessageComponentCollector({ time: 600000, idle: 300000 });
 | Empty `.catch(() => {})` in setupCollector              | MEDIUM   | Error Handling   |
 | `pollUntilStateChange` returns before interval resolves | HIGH     | Logic Error      |
 | O(n) server lookup by name                              | MEDIUM   | Performance      |
-| Synchronous crypto blocking event loop                  | MEDIUM   | Event Loop       |
-| All API errors collapse to `null`                       | MEDIUM   | Type Safety      |
 | No graceful shutdown handler                            | MEDIUM   | Resource Cleanup |
 | No idle timeout on collector                            | MEDIUM   | Resource Cleanup |
-| Unvalidated component interaction parsing               | LOW      | Type Safety      |
 | Unsafe `PromiseFulfilledResult` cast                    | LOW      | Type Safety      |
