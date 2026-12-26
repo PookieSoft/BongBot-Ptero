@@ -227,8 +227,9 @@ export default class ServerStatus {
         let lastDescription = '';
 
         while (!this.cancelled) {
+            let waitMs = ACTION_POLL_INTERVAL_MS;
             const unfinished = this.stateManager.unfinishedServers();
-            if (unfinished.length > 0) {
+            if (unfinished.length > 0 && Date.now() < deadline) {
                 const server = unfinished[turn++ % unfinished.length];
                 const reading = await fetchServerResources(
                     this.caller,
@@ -237,6 +238,7 @@ export default class ServerStatus {
                     dbServer.apiKey
                 );
                 this.stateManager.observe(server, reading);
+                if ('failure' in reading) waitMs = Math.max(waitMs, (reading.retryAfterSeconds ?? 0) * 1000);
             }
 
             const progress = this.stateManager.progress();
@@ -261,7 +263,7 @@ export default class ServerStatus {
             }
 
             if (!pending) return;
-            await delay(ACTION_POLL_INTERVAL_MS);
+            await delay(Math.min(waitMs, deadline - Date.now()));
         }
     }
 

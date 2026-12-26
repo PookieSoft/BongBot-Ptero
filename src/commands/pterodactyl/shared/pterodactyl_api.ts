@@ -1,6 +1,8 @@
 import { Caller, HttpError } from '@pookiesoft/bongbot-core';
 
 const MAX_CONCURRENT_REQUESTS = 5;
+/** Used when a rate limited response does not say how long to wait. */
+const DEFAULT_RETRY_AFTER_SECONDS = 5;
 
 export async function fetchServers(caller: Caller, serverUrl: string, apiKey: string): Promise<PterodactylServer[]> {
     await caller.validateServerSSRF(serverUrl);
@@ -27,7 +29,7 @@ export async function fetchServerResources(
         const resources = await caller.get(serverUrl, `/api/client/servers/${identifier}/resources`, null, headers);
         return resources ?? { failure: 'unknown' };
     } catch (error) {
-        return { failure: failureReason(error) };
+        return resourceFailure(error);
     }
 }
 
@@ -73,13 +75,17 @@ export function resourcesFrom(reading: ResourceReading): ServerResources | undef
     return 'attributes' in reading ? reading : undefined;
 }
 
-function failureReason(error: unknown): FailureReason {
+function resourceFailure(error: unknown): ResourceFailure {
     if (error instanceof HttpError) {
-        if (error.status === 401 || error.status === 403) return 'unauthorized';
-        return error.status === 404 ? 'not_found' : 'unknown';
+        if (error.status === 429) {
+            const retryAfterSeconds = error.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
+            return { failure: 'rate_limited', retryAfterSeconds };
+        }
+        if (error.status === 401 || error.status === 403) return { failure: 'unauthorized' };
+        return { failure: error.status === 404 ? 'not_found' : 'unknown' };
     }
     // fetch throws a TypeError when it cannot connect or loses the connection
-    return error instanceof TypeError ? 'network' : 'unknown';
+    return { failure: error instanceof TypeError ? 'network' : 'unknown' };
 }
 
 function buildHeaders(apiKey: string): { [key: string]: string } {
@@ -110,10 +116,11 @@ export interface ServerResources {
     };
 }
 
-export type FailureReason = 'unauthorized' | 'not_found' | 'address_rejected' | 'network' | 'unknown';
+export type FailureReason = 'unauthorized' | 'not_found' | 'address_rejected' | 'network' | 'rate_limited' | 'unknown';
 
 export interface ResourceFailure {
     failure: FailureReason;
+    retryAfterSeconds?: number;
 }
 
 export type ResourceReading = ServerResources | ResourceFailure;

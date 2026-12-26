@@ -74,7 +74,8 @@ const { MockHttpError } = vi.hoisted(() => ({
     MockHttpError: class extends Error {
         constructor(
             readonly status: number,
-            message: string
+            message: string,
+            readonly retryAfterSeconds?: number
         ) {
             super(message);
         }
@@ -747,6 +748,39 @@ describe('server_status command', () => {
             expect(peaks).toEqual({ get: 5, post: 5 });
             expect(post).toHaveBeenCalledTimes(12);
             expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.fields).toHaveLength(12);
+        });
+
+        it('waits as long as the panel asks before reading again', async () => {
+            const reads = serveServers(['busy'], (_name, read) => {
+                if (read === 3) throw new MockHttpError(429, 'Network response was not ok', 20);
+                return read > 3 ? 'offline' : 'running';
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(reads).toHaveLength(4);
+            expect(reads[3].at - reads[2].at).toBeGreaterThanOrEqual(20000);
+            expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.description).toBe('✅ Action complete.');
+        });
+
+        it('does not wait past the deadline when the panel asks for longer', async () => {
+            const reads = serveServers(['busy'], (_name, read) => {
+                if (read > 2) throw new MockHttpError(429, 'Network response was not ok', 300);
+                return 'running';
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+            const start = Date.now();
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            const panel = component.editReply.mock.calls.at(-1)?.[0].embeds[0].data;
+            expect(panel.description).toContain('Stopped watching after 60 seconds');
+            expect(panel.fields[0].value).toContain('The panel is limiting requests.');
+            expect(Date.now() - start).toBeLessThan(62000);
+            expect(reads).toHaveLength(3);
         });
 
         it('should setup a collector with correct timeout', async () => {
