@@ -689,22 +689,9 @@ describe('server_status command', () => {
         });
 
         it('keeps watching the other servers when one can no longer be read', async () => {
-            const names = ['gone', 'slow'];
-            const reads: Record<string, number> = { gone: 0, slow: 0 };
-            vi.spyOn(caller, 'get').mockImplementation(async (_url, path) => {
-                if (path === '/api/client') {
-                    return { data: names.map((name) => ({ attributes: { identifier: name, name, description: '' } })) };
-                }
-                const name = path!.split('/')[4];
-                reads[name]++;
-                if (name === 'gone' && reads.gone > 2) throw new MockHttpError(404, 'Network response was not ok');
-                const state = name === 'slow' && reads.slow > 5 ? 'offline' : 'running';
-                return {
-                    attributes: {
-                        current_state: state,
-                        resources: { memory_bytes: 0, cpu_absolute: 0, disk_bytes: 0, uptime: 1000 },
-                    },
-                };
+            const reads = serveServers(['gone', 'slow'], (name, read) => {
+                if (name === 'gone' && read > 2) throw new MockHttpError(404, 'Network response was not ok');
+                return name === 'slow' && read > 5 ? 'offline' : 'running';
             });
             await openPanel(mockMessage);
             const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
@@ -715,7 +702,7 @@ describe('server_status command', () => {
             expect(panel.description).toBe(LOST_MESSAGE);
             expect(panel.fields[0].value).toContain('unknown');
             expect(panel.fields[1].value).toContain('offline');
-            expect(reads.slow).toBe(6);
+            expect(reads.filter(({ name }) => name === 'slow')).toHaveLength(6);
         });
 
         it('reads several servers in turn, and stops reading each one once it finishes', async () => {

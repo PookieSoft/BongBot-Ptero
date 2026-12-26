@@ -213,8 +213,10 @@ export default class ServerStatus {
         }
     }
 
-    /** Reads one unfinished server at a time, so the request rate stays the same however many are watched.
-     * Renders every change it sees, until each commanded server completes or is lost, or the deadline passes. */
+    /**
+     * Reads one unfinished server at a time, so the request rate stays the same however many are watched.
+     * Renders every change it sees, until each commanded server completes or is lost, or the deadline passes.
+     */
     private async pollUntilComplete(
         componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
         dbServer: StoredPterodactylServer,
@@ -236,7 +238,7 @@ export default class ServerStatus {
                     dbServer.serverUrl,
                     dbServer.apiKey
                 );
-                this.stateManager.observeAll([server], [reading]);
+                this.stateManager.observe(server, reading);
             }
 
             const progress = this.stateManager.progress();

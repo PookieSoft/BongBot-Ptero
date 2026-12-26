@@ -236,7 +236,7 @@ describe('StateManager', () => {
             expect(manager.currentResources()).toEqual([baseline]);
             expect(manager.progress()).toBe('pending');
 
-            manager.observeAll([server], [resources(STATES.running, 100)]);
+            manager.observe(server, resources(STATES.running, 100));
             expect(manager.progress()).toBe('complete');
         });
 
@@ -259,7 +259,7 @@ describe('StateManager', () => {
             manager.attachState(server, resources(STATES.offline));
             manager.trackState(server.attributes.identifier, 'start');
 
-            manager.observeAll([server], [{ failure }]);
+            manager.observe(server, { failure });
 
             expect(manager.progress()).toBe(progress);
         });
@@ -267,9 +267,9 @@ describe('StateManager', () => {
         it('is pending again when a lost server can be read again', () => {
             manager.attachState(server, resources(STATES.offline));
             manager.trackState(server.attributes.identifier, 'start');
-            manager.observeAll([server], [{ failure: 'not_found' }]);
+            manager.observe(server, { failure: 'not_found' });
 
-            manager.observeAll([server], [resources(STATES.starting)]);
+            manager.observe(server, resources(STATES.starting));
 
             expect(manager.progress()).toBe('pending');
         });
@@ -289,27 +289,17 @@ describe('StateManager', () => {
     });
 
     describe('observing a poll', () => {
-        it('pairs each reading with the server it was taken for', () => {
-            manager.attachState(server, resources(STATES.offline));
-            manager.attachState(other, resources(STATES.offline));
-
-            // Given in the opposite order to the panel, so only the identifiers can pair them up.
-            manager.observeAll([other, server], [resources(STATES.running, 100), resources(STATES.starting)]);
-
-            expect(manager.currentStates([server, other])).toEqual([STATES.starting, STATES.running]);
-        });
-
         it('leaves a server that was not polled holding its last reading', () => {
             manager.attachState(server, resources(STATES.offline));
             manager.attachState(other, resources(STATES.running, 1000));
 
-            manager.observeAll([server], [resources(STATES.starting)]);
+            manager.observe(server, resources(STATES.starting));
 
             expect(manager.currentResources()).toEqual([resources(STATES.starting), resources(STATES.running, 1000)]);
         });
 
         it('ignores a reading for a server it does not hold', () => {
-            expect(() => manager.observeAll([gone], [resources(STATES.running, 100)])).not.toThrow();
+            expect(() => manager.observe(gone, resources(STATES.running, 100))).not.toThrow();
             expect(manager.managedServers()).toEqual([]);
         });
     });
@@ -327,10 +317,11 @@ describe('StateManager', () => {
             manager.trackState('server-123', 'start');
             manager.trackState('other', 'start');
 
-            manager.observeAll([server, other], [resources(STATES.running, 100), resources(STATES.starting)]);
+            manager.observe(server, resources(STATES.running, 100));
+            manager.observe(other, resources(STATES.starting));
             expect(manager.progress()).toBe('pending');
 
-            manager.observeAll([other], [resources(STATES.running, 200)]);
+            manager.observe(other, resources(STATES.running, 200));
             expect(manager.progress()).toBe('complete');
         });
 
@@ -346,7 +337,8 @@ describe('StateManager', () => {
             manager.attachState(other, resources(STATES.offline));
             manager.trackState('server-123', 'start');
             manager.trackState('other', 'start');
-            manager.observeAll([server, other], [resources(STATES.running, 100), resources(STATES.offline)]);
+            manager.observe(server, resources(STATES.running, 100));
+            manager.observe(other, resources(STATES.offline));
             expect(manager.progress()).toBe('pending');
 
             manager.clearActions([other]);
