@@ -201,18 +201,10 @@ export default class ServerStatus {
             await ephemeralFollowup(componentInteraction, failureMessage);
         }
 
-        if (failed.length === results.length && retryAfterSeconds === 0) {
-            await this.refreshStatus(componentInteraction, dbServer.id);
-            return;
-        }
         if (failed.length === results.length) {
             // Refreshing would send more requests to a panel that is limiting them
-            const managed = this.stateManager.managedServers();
-            const currentResources = this.stateManager.currentResources();
-            await componentInteraction.editReply({
-                embeds: [buildServerStatusEmbed(managed, currentResources, failureMessage)],
-                components: buildServerControlComponents(managed, currentResources, dbServer.id),
-            });
+            if (retryAfterSeconds > 0) await this.renderPanel(componentInteraction, dbServer.id, failureMessage);
+            else await this.refreshStatus(componentInteraction, dbServer.id);
             return;
         }
 
@@ -256,12 +248,7 @@ export default class ServerStatus {
             const hasChanged =
                 description !== lastDescription || states.some((state, index) => state !== lastStates[index]);
             if (hasChanged) {
-                const managed = this.stateManager.managedServers();
-                const currentResources = this.stateManager.currentResources();
-                await componentInteraction.editReply({
-                    embeds: [buildServerStatusEmbed(managed, currentResources, description)],
-                    components: buildServerControlComponents(managed, currentResources, dbServer.id, pending),
-                });
+                await this.renderPanel(componentInteraction, dbServer.id, description, pending);
                 lastStates = states;
                 lastDescription = description;
             }
@@ -269,6 +256,21 @@ export default class ServerStatus {
             if (!pending) return;
             await delay(Math.min(waitMs, deadline - Date.now()));
         }
+    }
+
+    /** Shows the last reading of every server, without contacting the panel. */
+    private async renderPanel(
+        componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
+        dbServerId: number,
+        description: string,
+        disabled: boolean = false
+    ): Promise<void> {
+        const servers = this.stateManager.managedServers();
+        const resources = this.stateManager.currentResources();
+        await componentInteraction.editReply({
+            embeds: [buildServerStatusEmbed(servers, resources, description)],
+            components: buildServerControlComponents(servers, resources, dbServerId, disabled),
+        });
     }
 
     /** Returns how long to wait before the next read, which is longer if the panel is limiting requests. */
