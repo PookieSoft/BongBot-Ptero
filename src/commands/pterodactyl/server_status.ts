@@ -59,8 +59,9 @@ export default class ServerStatus {
                 );
             }
 
-            const selectedServer =
+            const selected =
                 userServers.length === 1 ? userServers[0] : userServers.find((s) => s.serverName === serverName);
+            const selectedServer = selected && this.db.getServerById(selected.id);
 
             if (!selectedServer) {
                 const serverList = userServers.map((s) => `• ${s.serverName}`).join('\n');

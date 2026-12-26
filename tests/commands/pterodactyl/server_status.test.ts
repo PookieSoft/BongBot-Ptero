@@ -254,6 +254,21 @@ describe('server_status command', () => {
     });
 
     describe('execute method - single server users', () => {
+        it('decrypts the API key of the chosen server only', async () => {
+            mockGetServersByUserId.mockReturnValue([
+                { id: 1, serverName: 'Other Server', serverUrl: testServerUrl },
+                { id: 2, serverName: 'My Server', serverUrl: testServerUrl },
+            ]);
+            mockInteraction.options.getString.mockReturnValue('My Server');
+            const get = vi.spyOn(caller, 'get');
+
+            await serverStatusExecute(mockInteraction);
+
+            expect(mockGetServerById.mock.calls).toEqual([[2]]);
+            const headers = expect.objectContaining({ Authorization: `Bearer ${testApiKey}` });
+            expect(get).toHaveBeenCalledWith(testServerUrl, '/api/client', null, headers);
+        });
+
         it('should return error if user has no registered servers', async () => {
             mockGetServersByUserId.mockReturnValue([]);
 
@@ -634,10 +649,10 @@ describe('server_status command', () => {
         });
 
         it('restores the live status when an action fails part way through', async () => {
+            await openPanel(mockMessage);
             mockGetServerById.mockImplementationOnce(() => {
                 throw new Error('Database unavailable');
             });
-            await openPanel(mockMessage);
             const component = actionInteraction('start');
 
             await finishAction(collectorCallbacks['collect'](component));
@@ -870,6 +885,7 @@ describe('server_status command', () => {
         ])('should reject %s and leave the panel in place', async (_label, component) => {
             const post = vi.spyOn(caller, 'post');
             await openPanel(mockMessage);
+            mockGetServerById.mockClear();
             const interaction = { ...actionInteraction('stop'), ...component };
 
             await finishAction(collectorCallbacks['collect'](interaction));
@@ -1107,9 +1123,8 @@ describe('server_status command', () => {
         });
 
         it('should handle database server not found', async () => {
-            mockGetServerById.mockReturnValue(null);
-
             await openPanel(mockMessage);
+            mockGetServerById.mockReturnValue(null);
 
             const mockButtonInteraction = {
                 user: { id: 'test-user-123' },
@@ -1171,11 +1186,10 @@ describe('server_status command', () => {
         });
 
         it('should handle collector error gracefully', async () => {
+            await openPanel(mockMessage);
             mockGetServerById.mockImplementation(() => {
                 throw new Error('Database error');
             });
-
-            await openPanel(mockMessage);
 
             const mockButtonInteraction = {
                 user: { id: 'test-user-123' },
@@ -1399,12 +1413,6 @@ describe('server_status command', () => {
         });
 
         it('should handle refreshStatus when dbServer is null', async () => {
-            // The action fails, so recovery runs and finds the server no longer registered.
-            mockGetServerById.mockImplementationOnce(() => {
-                throw new Error('Database unavailable');
-            });
-            mockGetServerById.mockReturnValue(null);
-
             const localCallbacks: any = {};
             const testMockMessage = {
                 createMessageComponentCollector: vi.fn().mockReturnValue({
@@ -1426,6 +1434,11 @@ describe('server_status command', () => {
             } as unknown as Message;
 
             await openPanel(testMockMessage);
+            mockGetServerById.mockReturnValue(null);
+            // The action fails, so recovery runs and finds the server no longer registered.
+            mockGetServerById.mockImplementationOnce(() => {
+                throw new Error('Database unavailable');
+            });
 
             const mockButtonInteraction = {
                 user: { id: 'test-user-123' },
@@ -1720,10 +1733,6 @@ describe('server_status command', () => {
         });
 
         it('should handle followUp error in catch block silently', async () => {
-            mockGetServerById.mockImplementation(() => {
-                throw new Error('Database error');
-            });
-
             const localCallbacks: any = {};
             const testMockMessage = {
                 createMessageComponentCollector: vi.fn().mockReturnValue({
@@ -1745,6 +1754,9 @@ describe('server_status command', () => {
             } as unknown as Message;
 
             await openPanel(testMockMessage);
+            mockGetServerById.mockImplementation(() => {
+                throw new Error('Database error');
+            });
 
             const mockButtonInteraction = {
                 user: { id: 'test-user-123' },
