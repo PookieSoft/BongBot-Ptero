@@ -122,24 +122,6 @@ The bot fetches the last 100 messages on every `clientReady` event and runs mult
 
 ---
 
-### 2.4 No Rate Limiting on Bulk Server Commands
-
-**Location**: `server_status.ts`
-**Severity**: MEDIUM
-
-When stopping all servers, each `sendServerCommand()` fires immediately as a parallel HTTP request:
-
-```typescript
-const stopPromises = servers.map((server) => sendServerCommand(...));
-await Promise.allSettled(stopPromises);
-```
-
-No throttling or backoff if Pterodactyl rate-limits the requests.
-
-**Fix:** Limit concurrent requests (e.g. with `p-limit`) and add exponential backoff on 429 responses.
-
----
-
 ## 3. Type Safety / Async Gaps
 
 ### 3.3 Unsafe Type Cast After Promise.allSettled
