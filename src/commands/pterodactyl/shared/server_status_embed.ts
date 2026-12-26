@@ -1,10 +1,18 @@
 import { EmbedBuilder } from 'discord.js';
-import { PterodactylServer, ServerResources } from './pterodactyl_api.js';
+import { resourcesFrom, FailureReason, PterodactylServer, ResourceReading } from './pterodactyl_api.js';
 import { STATES } from './state_manager.js';
+
+const FAILURE_REASON_TO_LABEL: Record<FailureReason, string> = {
+    unauthorized: 'The panel refused the API key.',
+    not_found: 'The panel could not find this server.',
+    address_rejected: "The panel's address was rejected or could not be found.",
+    network: 'Could not reach the panel.',
+    unknown: 'The panel did not return a usable status.',
+};
 
 export function buildServerStatusEmbed(
     servers: PterodactylServer[],
-    resources: (ServerResources | null)[],
+    resources: ResourceReading[],
     description?: string
 ): EmbedBuilder {
     const embed = new EmbedBuilder()
@@ -27,7 +35,8 @@ export function buildServerStatusEmbed(
     return embed;
 }
 
-function formatServerField(resource: ServerResources | null): string {
+function formatServerField(reading: ResourceReading): string {
+    const resource = resourcesFrom(reading);
     const state = resource?.attributes.current_state || 'unknown';
     const statusEmoji = getStatusEmoji(state);
 
@@ -42,6 +51,10 @@ function formatServerField(resource: ServerResources | null): string {
         value += `\n💾 **Memory:** ${memoryMB} MB`;
         value += `\n⚡ **CPU:** ${cpuPercent}%`;
         value += `\n⏱️ **Uptime:** ${uptime}`;
+    }
+
+    if (reading && 'failure' in reading) {
+        value += `\n⚠️ ${FAILURE_REASON_TO_LABEL[reading.failure]}`;
     }
 
     return value;

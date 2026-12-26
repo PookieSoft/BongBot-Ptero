@@ -47,7 +47,7 @@ BongBot-Ptero is a Discord.js-based bot built with TypeScript that provides Pter
 
 - **PterodactylApi** (`pterodactylApi.ts`): HTTP client wrapper around Caller
     - `fetchServers()`: Retrieve all servers from a Pterodactyl panel
-    - `fetchServerResources()`: Get resource usage data for a server
+    - `fetchServerResources()`: Get resource usage data for a server, or the reason it could not be read
     - `sendServerCommand()`: Execute power commands (start/stop/restart)
 
 - **UI Component Builders** (serverStatusEmbed.ts, serverControlComponents.ts):
@@ -82,6 +82,7 @@ BongBot-Ptero is a Discord.js-based bot built with TypeScript that provides Pter
 ### 1.3 External Dependencies (bongbot-core)
 
 - `Caller`: HTTP client with SSRF protection and allowedHosts configuration
+- `HttpError`: Thrown by `Caller` for a non-`2xx` response, with its `status`
 - `LOGGER`: Logging service with DefaultLogger and FileLogger
 - `buildError`, `buildUnknownError`: Standardized error response formatting
 - `EMBED_BUILDER`: Discord embed utilities
@@ -212,6 +213,23 @@ Buttons carry `server_control:<dbServerId>:<identifier>:<action>`. Menu options 
 - **Allowed actions**: one server accepts `start`, `stop` and `restart`. The identifier `all` accepts only `stop`, because "Stop All Servers" is the only bulk button. A new bulk button also needs its action added to `ALL_SERVERS_ACTIONS`.
 - **Malformed values**: the user gets a private message telling them to run `/pterodactyl manage` again, and the value is logged. The panel's controls stay enabled, so the other controls still work.
 - **Ownership**: the registration must belong to the user who clicked. If it belongs to someone else, the reply is the same as for a missing one. Discord only returns IDs that the bot put on the message, so this is an extra safeguard with no known exploit behind it.
+
+### 6.2 Reporting Why a Server Cannot Be Read (#74)
+
+`fetchServerResources` never throws. It returns the resources, or a `ResourceFailure` that holds only a reason.
+
+| Reason             | Cause                                                               | While watching an action |
+| ------------------ | ------------------------------------------------------------------- | ------------------------ |
+| `unauthorized`     | The panel answered 401 or 403                                       | Stops watching           |
+| `not_found`        | The panel answered 404                                              | Stops watching           |
+| `address_rejected` | The SSRF check refused the address, or its hostname did not resolve | Retries                  |
+| `network`          | The connection failed                                               | Retries                  |
+| `unknown`          | Any other status, an empty response or an unreadable body           | Retries                  |
+
+- **Status from Core**: the HTTP status comes from bongbot-core's `HttpError` (1.12.0 and later), so Ptero does not parse error messages.
+- **Panel text**: each reason has one fixed line under "Status: unknown". The original error is dropped because it can hold the panel's response.
+- **Stopping early**: a refused key or a missing server ends the watch, since another read half a second later is unlikely to differ. The cost is that a brief false 401, 403 or 404 also ends it. When several servers are watched, the others continue until they finish.
+- **Retries**: every other failure is retried until the 60 second limit.
 
 ---
 

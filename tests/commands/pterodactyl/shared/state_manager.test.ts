@@ -246,6 +246,32 @@ describe('StateManager', () => {
             expect(manager.targets('gone')).toEqual([]);
         });
 
+        it.each([
+            ['unauthorized', true],
+            ['not_found', true],
+            ['address_rejected', false],
+            ['network', false],
+            ['unknown', false],
+        ] as const)('after a failed read (%s) settles without completing: %s', (failure, settled) => {
+            manager.attachState(server, resources(STATES.offline));
+            manager.trackState(server.attributes.identifier, 'start');
+
+            manager.observeAll([server], [{ failure }]);
+
+            expect(manager.allSettled()).toBe(settled);
+            expect(manager.allComplete()).toBe(false);
+        });
+
+        it('is no longer settled when a lost server can be read again', () => {
+            manager.attachState(server, resources(STATES.offline));
+            manager.trackState(server.attributes.identifier, 'start');
+            manager.observeAll([server], [{ failure: 'not_found' }]);
+
+            manager.observeAll([server], [resources(STATES.starting)]);
+
+            expect(manager.allSettled()).toBe(false);
+        });
+
         it('hands back the last reading for every server it holds', () => {
             manager.attachState(server, resources(STATES.running, 1000));
             manager.attachState(other, null);

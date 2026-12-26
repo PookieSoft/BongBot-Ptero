@@ -6,7 +6,7 @@ import {
     fetchAllServerResources,
     sendServerCommand,
     PterodactylServer,
-    ServerResources,
+    ResourceReading,
 } from './shared/pterodactyl_api.js';
 import { buildServerStatusEmbed } from './shared/server_status_embed.js';
 import { buildServerControlComponents, disableAllComponents } from './shared/server_control_components.js';
@@ -17,6 +17,8 @@ import type { Logger } from '@pookiesoft/bongbot-core';
 const ACTION_POLL_INTERVAL_MS = 500;
 const ACTION_TIMEOUT_MS = 60000;
 const ACTION_TIMEOUT_MESSAGE = `⚠️ Stopped watching after ${ACTION_TIMEOUT_MS / 1000} seconds. Run \`/pterodactyl manage\` to check again.`;
+const ACTION_LOST_MESSAGE =
+    '⚠️ Stopped watching because a server can no longer be read. Run `/pterodactyl manage` to check again.';
 const INVALID_CONTROL_MESSAGE = '❌ That control is not valid. Run `/pterodactyl manage` to open a new panel.';
 
 export default class ServerStatus {
@@ -212,7 +214,7 @@ export default class ServerStatus {
         }
     }
 
-    /** Renders every change it sees, until each commanded server completes or the deadline passes. */
+    /** Renders every change it sees, until each commanded server completes or is lost, or the deadline passes. */
     private async pollUntilComplete(
         componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
         dbServer: StoredPterodactylServer,
@@ -228,13 +230,16 @@ export default class ServerStatus {
             this.stateManager.observeAll(servers, resources);
 
             const complete = this.stateManager.allComplete();
-            const pending = !complete && Date.now() < deadline;
+            const settled = this.stateManager.allSettled();
+            const pending = !settled && Date.now() < deadline;
 
             let status: string;
             if (pending) {
                 status = this.getActionMessage(context.action, context.identifier);
             } else if (complete) {
                 status = '✅ Action complete.';
+            } else if (settled) {
+                status = ACTION_LOST_MESSAGE;
             } else {
                 status = ACTION_TIMEOUT_MESSAGE;
             }
@@ -278,7 +283,7 @@ export default class ServerStatus {
         servers: PterodactylServer[],
         url: string,
         apiKey: string
-    ): Promise<(ServerResources | null)[]> {
+    ): Promise<ResourceReading[]> {
         const resources = await fetchAllServerResources(this.caller, servers, url, apiKey);
         servers.forEach((server, index) => this.stateManager.attachState(server, resources[index]));
         return resources;
@@ -335,5 +340,5 @@ async function ephemeralFollowup(
 
 interface ServerSnapshot {
     servers: PterodactylServer[];
-    resources: (ServerResources | null)[];
+    resources: ResourceReading[];
 }

@@ -52,4 +52,22 @@ describe('server status embed', () => {
 
         expect(embed.data.fields?.[0].value).toContain(`${emoji} **Status:** ${state}`);
     });
+
+    it.each([
+        ['unauthorized', 'The panel refused the API key.'],
+        ['not_found', 'The panel could not find this server.'],
+        ['address_rejected', "The panel's address was rejected or could not be found."],
+        ['network', 'Could not reach the panel.'],
+        ['unknown', 'The panel did not return a usable status.'],
+    ] as const)('explains an unknown status caused by a failure: %s', (failure, reason) => {
+        const embed = buildServerStatusEmbed([server], [{ failure }]);
+
+        expect(embed.data.fields?.[0].value).toBe(`⚪ **Status:** unknown\n⚠️ ${reason}`);
+    });
+
+    it('gives no reason for a server that has not been read', () => {
+        const embed = buildServerStatusEmbed([server], [null]);
+
+        expect(embed.data.fields?.[0].value).toBe('⚪ **Status:** unknown');
+    });
 });
