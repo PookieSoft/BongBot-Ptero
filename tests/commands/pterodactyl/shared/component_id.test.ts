@@ -5,7 +5,7 @@ import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js'
 describe('parseComponentInteraction', () => {
     it.each(['start', 'stop', 'restart'])('should read a %s button', (action) => {
         expect(parseComponentInteraction(button(`server_control:1:server-123:${action}`))).toEqual({
-            dbServerId: '1',
+            dbServerId: 1,
             identifier: 'server-123',
             action,
         });
@@ -13,7 +13,7 @@ describe('parseComponentInteraction', () => {
 
     it.each(['start', 'stop', 'restart'])('should read a %s menu option', (action) => {
         expect(parseComponentInteraction(menu([`12:server-123:${action}`]))).toEqual({
-            dbServerId: '12',
+            dbServerId: 12,
             identifier: 'server-123',
             action,
         });
@@ -21,7 +21,7 @@ describe('parseComponentInteraction', () => {
 
     it('should read the stop button for all servers', () => {
         expect(parseComponentInteraction(button('server_control:1:all:stop'))).toEqual({
-            dbServerId: '1',
+            dbServerId: 1,
             identifier: 'all',
             action: 'stop',
         });
@@ -50,6 +50,13 @@ describe('parseComponentInteraction', () => {
     ])('should reject a menu option with %s', (_label, value) => {
         expect(parseComponentInteraction(menu([value]))).toBeUndefined();
     });
+
+    it.each(['', 'abc', '1abc', '0', '-1', '1.5', ' 1', '9007199254740992'])(
+        'should reject the database ID "%s"',
+        (dbServerId) => {
+            expect(parseComponentInteraction(menu([`${dbServerId}:server-123:stop`]))).toBeUndefined();
+        }
+    );
 });
 
 function button(customId: string): ButtonInteraction {

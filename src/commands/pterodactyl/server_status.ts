@@ -111,7 +111,7 @@ export default class ServerStatus {
                     components: disableAllComponents(message.components),
                 });
 
-                const dbServer = this.db.getServerById(parseInt(dbServerId));
+                const dbServer = this.db.getServerById(dbServerId);
 
                 if (!dbServer) {
                     await ephemeralFollowup(componentInteraction, '❌ Server configuration not found.');
@@ -125,9 +125,7 @@ export default class ServerStatus {
                     () => {}
                 ); // TODO: [BUGS 1.3] Log the error instead of silently swallowing
 
-                if (dbServerId) {
-                    await this.refreshStatus(componentInteraction, parseInt(dbServerId));
-                }
+                await this.refreshStatus(componentInteraction, dbServerId);
             }
         });
 

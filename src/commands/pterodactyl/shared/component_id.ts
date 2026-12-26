@@ -2,6 +2,7 @@ import type { ButtonInteraction, StringSelectMenuInteraction } from 'discord.js'
 import type { ActionType } from './state_manager.js';
 
 const BUTTON_PREFIX = 'server_control:';
+const DATABASE_ID_PATTERN = /^[1-9]\d*$/;
 
 /**
  * Reads the request from a button's custom ID (`server_control:<dbServerId>:<identifier>:<action>`)
@@ -22,14 +23,16 @@ function parseRequest(value: string): ComponentRequest | undefined {
     const parts = value.split(':');
     if (parts.length !== 3) return undefined;
 
-    const [dbServerId, identifier, action] = parts;
+    const [databaseId, identifier, action] = parts;
+    const dbServerId = Number(databaseId);
+    if (!DATABASE_ID_PATTERN.test(databaseId) || !Number.isSafeInteger(dbServerId)) return undefined;
     if (!identifier) return undefined;
 
     return { dbServerId, identifier, action: action as ActionType };
 }
 
 export interface ComponentRequest {
-    dbServerId: string;
+    dbServerId: number;
     identifier: string;
     action: ActionType;
 }
