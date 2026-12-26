@@ -21,7 +21,8 @@ BongBot-Ptero is a Discord.js-based bot built with TypeScript that provides Pter
 │       └── shared/
 │           ├── pterodactylApi.ts     (API wrapper functions)
 │           ├── serverStatusEmbed.ts  (Embed building utilities)
-│           └── serverControlComponents.ts (Discord UI components)
+│           ├── serverControlComponents.ts (Discord UI components)
+│           └── component_id.ts       (Button and menu ID parsing)
 ├── helpers/
 │   └── database.ts                   (SQLite database wrapper)
 └── services/
@@ -182,23 +183,9 @@ class PollService {
 }
 ```
 
-### 4.3 Custom ID Builder/Parser (Priority: High, Effort: Medium)
+### 4.3 Custom ID Builder (Priority: Low, Effort: Low)
 
-```typescript
-class ComponentIdBuilder {
-    static serverControl(dbServerId: number, identifier: string, action: 'start' | 'stop' | 'restart') {
-        return `server_control:${dbServerId}:${identifier}:${action}`;
-    }
-}
-
-class ComponentIdParser {
-    static parseServerControl(customId: string): { dbServerId: number; identifier: string; action: string } {
-        const parts = customId.split(':');
-        if (parts.length !== 4) throw new Error(`Invalid custom ID format: ${customId}`);
-        return { dbServerId: parseInt(parts[1]), identifier: parts[2], action: parts[3] };
-    }
-}
-```
+`parseComponentInteraction` in `shared/component_id.ts` reads and validates the IDs (see §6.1), but `server_control_components.ts` still builds them with template strings. A builder next to the parser would keep the format in one file.
 
 ---
 
@@ -216,7 +203,19 @@ class ComponentIdParser {
 
 ---
 
-## 6. Summary
+## 6. Design Decisions
+
+### 6.1 Validating Manage Panel Controls (#75)
+
+Buttons carry `server_control:<dbServerId>:<identifier>:<action>`. Menu options carry the same value without the prefix. `parseComponentInteraction` checks it before any database lookup or panel request.
+
+- **Allowed actions**: one server accepts `start`, `stop` and `restart`. The identifier `all` accepts only `stop`, because "Stop All Servers" is the only bulk button. A new bulk button also needs its action added to `ALL_SERVERS_ACTIONS`.
+- **Malformed values**: the user gets a private message telling them to run `/pterodactyl manage` again, and the value is logged. The panel's controls stay enabled, so the other controls still work.
+- **Ownership**: the registration must belong to the user who clicked. If it belongs to someone else, the reply is the same as for a missing one. Discord only returns IDs that the bot put on the message, so this is an extra safeguard with no known exploit behind it.
+
+---
+
+## 7. Summary
 
 ### Strengths
 
@@ -233,6 +232,6 @@ class ComponentIdParser {
 | -------- | ----------------------------------------- | ---------------------- |
 | High     | Type-safe collector interface             | Type Safety            |
 | High     | Extract polling to PollService            | Separation of Concerns |
-| High     | Custom ID builder/parser                  | Type Safety            |
 | Low      | Typed Pterodactyl API response interfaces | Code Organisation      |
 | Low      | Async database layer                      | Performance            |
+| Low      | Custom ID builder                         | Type Safety            |

@@ -165,27 +165,6 @@ type ApiResult<T> =
 
 ---
 
-### 3.2 Component Interaction Parsing Without Validation
-
-**Location**: `server_status.ts`
-**Severity**: LOW
-
-```typescript
-const [dbServerId, identifier, action] = componentInteraction.values[0].split(':');
-```
-
-No check that `values[0]` exists or that the split produces the expected number of parts. Malformed custom IDs fail silently.
-
-**Fix:**
-
-```typescript
-const parts = componentInteraction.values[0]?.split(':');
-if (!parts || parts.length !== 3) throw new Error('Invalid component interaction format');
-const [dbServerId, identifier, action] = parts;
-```
-
----
-
 ### 3.3 Unsafe Type Cast After Promise.allSettled
 
 **Location**: `server_status.ts`
