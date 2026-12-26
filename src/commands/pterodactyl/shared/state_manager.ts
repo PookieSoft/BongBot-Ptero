@@ -46,24 +46,22 @@ export class StateManager {
         return states;
     }
 
-    currentResources(servers?: PterodactylServer[]): ResourceReading[] {
-        const states: ResourceReading[] = [];
-        if (servers) {
-            servers.forEach((server) =>
-                states.push(this.states.get(server.attributes.identifier)?.getResources() ?? null)
-            );
-            return states;
-        }
-        this.states.forEach((state) => states.push(state.getResources()));
-        return states;
+    currentResources(): ResourceReading[] {
+        return [...this.states.values()].map((state) => state.getResources());
     }
 
     trackState(identifier: string, action: ActionType): void {
         this.states.get(identifier)?.track(action);
     }
 
+    /** Stops watching the targets and makes their last reading the baseline for the next action. */
     clearActions(targets: PterodactylServer[]): void {
-        targets.forEach((target) => this.states.get(target.attributes.identifier)?.clearAction());
+        targets.forEach((target) => {
+            const state = this.states.get(target.attributes.identifier);
+            if (!state) return;
+            state.clearAction();
+            this.attachState(target, state.getResources());
+        });
     }
 
     observeAll(servers: PterodactylServer[], resources: ResourceReading[]): void {
@@ -140,8 +138,7 @@ export class State {
     }
 
     isLost(): boolean {
-        const reading = this.resources;
-        return reading !== null && 'failure' in reading && LASTING_FAILURES.includes(reading.failure);
+        return 'failure' in this.resources && LASTING_FAILURES.includes(this.resources.failure);
     }
 
     isComplete(): boolean {

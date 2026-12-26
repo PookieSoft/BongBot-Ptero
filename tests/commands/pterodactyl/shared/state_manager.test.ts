@@ -1,6 +1,7 @@
 import { StateManager, State, STATES } from '../../../../src/commands/pterodactyl/shared/state_manager.js';
 import type {
     PterodactylServer,
+    ResourceFailure,
     ServerResources,
 } from '../../../../src/commands/pterodactyl/shared/pterodactyl_api.js';
 
@@ -15,6 +16,8 @@ const other: PterodactylServer = {
 const gone: PterodactylServer = {
     attributes: { identifier: 'gone', name: 'Gone', description: '' },
 };
+
+const FAILED_READ: ResourceFailure = { failure: 'unknown' };
 
 function resources(current_state: string, uptime = 0): ServerResources {
     return {
@@ -36,14 +39,14 @@ describe('State', () => {
         });
 
         it('treats a missing baseline read as an empty status', () => {
-            const state = new State(server, null);
+            const state = new State(server, FAILED_READ);
 
             expect(state.getStatus()).toBe('');
-            expect(state.getResources()).toBeNull();
+            expect(state.getResources()).toEqual(FAILED_READ);
         });
 
         it('reads any status as a change when the baseline read was missing', () => {
-            const state = new State(server, null);
+            const state = new State(server, FAILED_READ);
             state.track('restart');
 
             state.observe(resources(STATES.running, 800));
@@ -167,10 +170,10 @@ describe('State', () => {
             state.track('start');
             state.observe(resources(STATES.running, 1000));
 
-            state.observe(null);
+            state.observe(FAILED_READ);
 
             expect(state.getStatus()).toBe(STATES.running);
-            expect(state.getResources()).toBeNull();
+            expect(state.getResources()).toEqual(FAILED_READ);
             expect(state.isComplete()).toBe(true);
         });
     });
@@ -226,11 +229,11 @@ describe('StateManager', () => {
             manager.attachState(server, baseline);
             manager.trackState(server.attributes.identifier, 'restart');
 
-            manager.attachState(server, null);
+            manager.attachState(server, FAILED_READ);
 
             expect(manager.managedServers()).toEqual([server]);
             expect(manager.currentStates([server])).toEqual([STATES.running]);
-            expect(manager.currentResources([server])).toEqual([baseline]);
+            expect(manager.currentResources()).toEqual([baseline]);
             expect(manager.progress()).toBe('pending');
 
             manager.observeAll([server], [resources(STATES.running, 100)]);
@@ -273,18 +276,9 @@ describe('StateManager', () => {
 
         it('hands back the last reading for every server it holds', () => {
             manager.attachState(server, resources(STATES.running, 1000));
-            manager.attachState(other, null);
+            manager.attachState(other, FAILED_READ);
 
-            expect(manager.currentResources()).toEqual([resources(STATES.running, 1000), null]);
-        });
-
-        it('returns requested readings in order with null for missing readings or unknown servers', () => {
-            const baseline = resources(STATES.running, 1000);
-            manager.attachState(server, baseline);
-            manager.attachState(other, null);
-
-            expect(manager.currentResources([other, gone, server])).toEqual([null, null, baseline]);
-            expect(manager.currentResources([])).toEqual([]);
+            expect(manager.currentResources()).toEqual([resources(STATES.running, 1000), FAILED_READ]);
         });
 
         it('reads an empty status for a server it does not hold', () => {
