@@ -100,17 +100,6 @@ private pollUntilStateChange(...): Promise<void> {
 
 ## 2. Performance Bottlenecks
 
-### 2.2 Synchronous Crypto Operations on Every DB Read
-
-**Location**: `database.ts`
-**Severity**: MEDIUM
-
-Every call to `getServersByUserId()` or `getServerById()` synchronously decrypts all returned API keys. AES-256-GCM is CPU-bound and blocks the event loop, causing noticeable latency when a user has many registered servers.
-
-**Fix:** Defer decryption until the API key is actually passed to an HTTP call, rather than on every query result.
-
----
-
 ### 2.3 Inefficient Message Filtering on Bot Restart
 
 **Location**: `index.ts`
