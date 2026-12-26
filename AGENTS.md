@@ -5,12 +5,12 @@ Always refer to me as "My Liege" when responding, and ensure you speak like a 16
 
 ## Project Description
 
-A Discord bot built in TypeScript for managing Pterodactyl panel servers. It stores data in SQLite through Node's built-in `node:sqlite`. It runs standalone (Node, in Docker) and is also published as a package that composite bots register. Shared infrastructure (helpers, loggers, config, responses) lives in the `@pookiesoft/bongbot-core` package.
+A Discord bot built in TypeScript for managing Pterodactyl panel servers. It stores data in SQLite, opened with bongbot-core's `openSqliteDatabase`. It runs standalone (Node, in Docker) and is also published as a package that composite bots register. Shared infrastructure (helpers, loggers, config, responses) lives in the `@pookiesoft/bongbot-core` package.
 
 ## Tech Stack
 
 - Bot: TypeScript (Node)
-- Database: SQLite (`node:sqlite`, built into Node)
+- Database: SQLite (`openSqliteDatabase` from bongbot-core, which uses Node's built-in `node:sqlite`)
 - Testing: Vitest (`@vitest/coverage-v8`) and MSW
 - Core Library: @pookiesoft/bongbot-core
 
@@ -47,6 +47,7 @@ Import these from `@pookiesoft/bongbot-core`. Do not duplicate them locally:
 - `buildError`, `buildUnknownError` - Standardized error response formatting
 - `EMBED_BUILDER` - Discord embed construction utilities
 - `LOGGER` - Logging service
+- `openSqliteDatabase` - Opens a SQLite file, creating its folder if needed and waiting up to 5 seconds for locks. `SqliteDatabase` is its type
 - `generateCard` - GitHub info card embed generator (takes `{ repoOwner, repoName }`)
 - `validateRequiredConfig` - Config validation utility
 - `ExtendedClient`, `Logger` - TypeScript interfaces

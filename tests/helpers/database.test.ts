@@ -2,6 +2,8 @@ import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { once } from 'node:events';
+import { Worker } from 'node:worker_threads';
 
 // tests/setup.ts mocks fs (which also covers node:fs), so take the real one for the temp folder
 const { mkdirSync, mkdtempSync, rmSync, existsSync } = await vi.importActual<typeof import('node:fs')>('node:fs');
@@ -65,6 +67,36 @@ describe('Database class', () => {
             db = new Database(TEST_DB_FILE);
 
             expect(db.getServersByUserId(SERVER.userId)).toEqual([{ id, ...SERVER, createdAt: expect.any(String) }]);
+        });
+
+        it('should create the data folder when it is missing', () => {
+            const emptyDir = path.join(tempDir, 'empty');
+            vi.mocked(process.cwd).mockReturnValue(emptyDir);
+
+            new Database(TEST_DB_FILE).close();
+
+            expect(existsSync(path.join(emptyDir, 'data', TEST_DB_FILE))).toBe(true);
+        });
+
+        it('should name the path and keep the original error when the file cannot be opened', () => {
+            const folderPath = path.join(tempDir, 'data', 'folder.db');
+            mkdirSync(folderPath);
+
+            const error = captureError(() => new Database('folder.db'));
+
+            expect(error.message).toContain(folderPath);
+            expect(error.cause).toMatchObject({ code: 'ERR_SQLITE_ERROR' });
+        });
+    });
+
+    describe('when another program holds the lock', () => {
+        it('should wait for the lock to be released', async () => {
+            const lock = await holdLock(300);
+
+            const id = db.addServer(SERVER);
+
+            await lock.released;
+            expect(db.getServerById(id)).toMatchObject(SERVER);
         });
     });
 
@@ -314,4 +346,33 @@ function insertRaw(server: typeof SERVER): number {
     } finally {
         raw.close();
     }
+}
+
+function captureError(action: () => unknown): Error {
+    try {
+        action();
+    } catch (error) {
+        return error as Error;
+    }
+    throw new Error('Expected the action to throw');
+}
+
+/** Locks the test database from a worker thread, because waiting for the lock blocks this one. */
+async function holdLock(durationMs: number): Promise<{ released: Promise<unknown> }> {
+    const worker = new Worker(
+        `
+            const { parentPort, workerData } = require('node:worker_threads');
+            const { DatabaseSync } = require('node:sqlite');
+            const database = new DatabaseSync(workerData.dbPath);
+            database.exec('BEGIN EXCLUSIVE');
+            parentPort.postMessage('locked');
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, workerData.durationMs);
+            database.exec('COMMIT');
+            database.close();
+        `,
+        { eval: true, workerData: { dbPath: path.join(tempDir, 'data', TEST_DB_FILE), durationMs } }
+    );
+    const released = once(worker, 'exit');
+    await once(worker, 'message');
+    return { released };
 }

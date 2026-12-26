@@ -57,7 +57,8 @@ BongBot-Ptero is a Discord.js-based bot built with TypeScript that provides Pter
 #### Data Access Layer (Database)
 
 - **Database** (`database.ts`): SQLite wrapper
-    - Wraps Node's built-in `node:sqlite` (`DatabaseSync`) for synchronous database operations
+    - Opens the file with `openSqliteDatabase` from bongbot-core, which creates the `data/` folder if it is missing and waits up to 5 seconds for a locked database
+    - Runs database operations synchronously
     - Methods: addServer, deleteServer, updateServer, getServerById, getServerByName, getServersByUserId
     - Encrypts API keys using AES-256-GCM with random IV and auth tag
     - Parameterized SQL statements
@@ -156,7 +157,7 @@ BongBot-Ptero is a Discord.js-based bot built with TypeScript that provides Pter
 
 **Location**: `database.ts`
 
-**Issue**: Uses `node:sqlite`'s `DatabaseSync`, which blocks the event loop during DB operations.
+**Issue**: The connection from bongbot-core's `openSqliteDatabase` is synchronous, so it blocks the event loop during DB operations, including up to 5 seconds of waiting for a lock.
 
 **Consequences**: Acceptable for small datasets, but limits scalability under load.
 
@@ -205,7 +206,7 @@ class ComponentIdParser {
 
 - **Framework**: Vitest with native ESM and TypeScript support
 - **HTTP Mocking**: MSW (Mock Service Worker)
-- **Database**: `tests/helpers/database.test.ts` runs against a real temporary SQLite file through `node:sqlite`; command tests mock the `Database` class
+- **Database**: `tests/helpers/database.test.ts` runs against a real temporary SQLite file; command tests mock the `Database` class
 - **Test Structure**:
     - `tests/setup.ts`: Global MSW lifecycle
     - `tests/mocks/`: Handlers and server definitions
