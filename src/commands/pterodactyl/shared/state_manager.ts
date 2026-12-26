@@ -1,4 +1,4 @@
-import { resourcesFrom, PterodactylServer, ResourceReading } from './pterodactyl_api.js';
+import { resourcesFrom, FailureReason, PterodactylServer, ResourceReading } from './pterodactyl_api.js';
 
 export enum STATES {
     offline = 'offline',
@@ -6,6 +6,9 @@ export enum STATES {
     running = 'running',
     stopping = 'stopping',
 }
+
+/** Failures that trying again a moment later will not fix. */
+const LASTING_FAILURES: readonly FailureReason[] = ['unauthorized', 'not_found'];
 
 export type ActionType = 'start' | 'stop' | 'restart';
 
@@ -70,6 +73,11 @@ export class StateManager {
         return [...this.states.values()].every((state) => !state.isWatched() || state.isComplete());
     }
 
+    /** True once every watched server is complete or can no longer be read, so polling again is pointless. */
+    allSettled(): boolean {
+        return [...this.states.values()].every((state) => !state.isWatched() || state.isComplete() || state.isLost());
+    }
+
     flushState(): void {
         this.states.clear();
     }
@@ -130,6 +138,11 @@ export class State {
         }
         this.currentStatus = status;
         this.currentUptime = uptime;
+    }
+
+    isLost(): boolean {
+        const reading = this.resources;
+        return reading !== null && 'failure' in reading && LASTING_FAILURES.includes(reading.failure);
     }
 
     isComplete(): boolean {

@@ -11,6 +11,9 @@ import { Message } from 'discord.js';
 const testServerUrl = 'https://panel.example.com';
 const testApiKey = 'test-api-key';
 
+const LOST_MESSAGE =
+    '⚠️ Stopped watching because a server can no longer be read. Run `/pterodactyl manage` to check again.';
+
 const mockLogger = {
     info: vi.fn(),
     debug: vi.fn(),
@@ -122,12 +125,13 @@ async function finishAction(action: Promise<void>): Promise<void> {
 }
 
 // Consume observations once per resource request, independently of MSW's resolver lifecycle.
-function serveObservations(observations: { state: string | null; uptime?: number }[]) {
+function serveObservations(observations: { state: string | null; uptime?: number; httpStatus?: number }[]) {
     let index = 0;
     const originalGet = caller.get.bind(caller);
     return vi.spyOn(caller, 'get').mockImplementation(async (...args: Parameters<Caller['get']>) => {
         if (!args[1].endsWith('/resources')) return originalGet(...args);
         const observation = observations[Math.min(index++, observations.length - 1)];
+        if (observation.httpStatus) throw new MockHttpError(observation.httpStatus, 'Network response was not ok');
         if (observation.state === null) throw new Error('Panel unavailable');
         return {
             attributes: {
@@ -644,6 +648,54 @@ describe('server_status command', () => {
             const renders = renderedStates(component);
             expect(renders.map((render) => render.state)).toEqual(['unknown', 'running']);
             expect(renders.at(-1)?.description).toBe('✅ Action complete.');
+        });
+
+        it.each([
+            [401, 'The panel refused the API key.'],
+            [404, 'The panel could not find this server.'],
+        ])('stops watching at once when a read fails with %i', async (httpStatus, reason) => {
+            const get = serveObservations([{ state: 'offline' }, { state: 'offline' }, { state: null, httpStatus }]);
+            await openPanel(mockMessage);
+            const component = actionInteraction('start');
+            get.mockClear();
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            const panel = component.editReply.mock.calls.at(-1)?.[0].embeds[0].data;
+            expect(panel.description).toBe(LOST_MESSAGE);
+            expect(panel.fields[0].value).toContain(reason);
+            // One read before the command and one after it
+            expect(get).toHaveBeenCalledTimes(2);
+        });
+
+        it('keeps watching the other servers when one can no longer be read', async () => {
+            const names = ['gone', 'slow'];
+            const reads: Record<string, number> = { gone: 0, slow: 0 };
+            vi.spyOn(caller, 'get').mockImplementation(async (_url, path) => {
+                if (path === '/api/client') {
+                    return { data: names.map((name) => ({ attributes: { identifier: name, name, description: '' } })) };
+                }
+                const name = path!.split('/')[4];
+                reads[name]++;
+                if (name === 'gone' && reads.gone > 2) throw new MockHttpError(404, 'Network response was not ok');
+                const state = name === 'slow' && reads.slow > 5 ? 'offline' : 'running';
+                return {
+                    attributes: {
+                        current_state: state,
+                        resources: { memory_bytes: 0, cpu_absolute: 0, disk_bytes: 0, uptime: 1000 },
+                    },
+                };
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            const panel = component.editReply.mock.calls.at(-1)?.[0].embeds[0].data;
+            expect(panel.description).toBe(LOST_MESSAGE);
+            expect(panel.fields[0].value).toContain('unknown');
+            expect(panel.fields[1].value).toContain('offline');
+            expect(reads.slow).toBe(6);
         });
 
         it('should setup a collector with correct timeout', async () => {
