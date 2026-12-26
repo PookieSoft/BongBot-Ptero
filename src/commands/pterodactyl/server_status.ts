@@ -4,6 +4,7 @@ import { buildError, Caller } from '@pookiesoft/bongbot-core';
 import {
     fetchServers,
     fetchAllServerResources,
+    fetchServerResources,
     sendServerCommand,
     PterodactylServer,
     ResourceReading,
@@ -14,6 +15,7 @@ import { controlValue, parseComponentInteraction } from './shared/component_id.j
 import { StateManager, ActionProgress, ActionType } from './shared/state_manager.js';
 import type { Logger } from '@pookiesoft/bongbot-core';
 
+/** Pterodactyl 1.12.0 allows 128 requests a minute by default, and this uses up to 120 of them. */
 const ACTION_POLL_INTERVAL_MS = 500;
 const ACTION_TIMEOUT_MS = 60000;
 /** Shown when the watch ends. An action still pending by then has run out of time. */
@@ -211,7 +213,8 @@ export default class ServerStatus {
         }
     }
 
-    /** Renders every change it sees, until each commanded server completes or is lost, or the deadline passes. */
+    /** Reads one unfinished server at a time, so the request rate stays the same however many are watched.
+     * Renders every change it sees, until each commanded server completes or is lost, or the deadline passes. */
     private async pollUntilComplete(
         componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
         dbServer: StoredPterodactylServer,
@@ -219,12 +222,22 @@ export default class ServerStatus {
     ): Promise<void> {
         const deadline = Date.now() + ACTION_TIMEOUT_MS;
         const servers = this.stateManager.targets(context.identifier);
+        let turn = 0;
         let lastStates: string[] = [];
         let lastDescription = '';
 
         while (!this.cancelled) {
-            const resources = await fetchAllServerResources(this.caller, servers, dbServer.serverUrl, dbServer.apiKey);
-            this.stateManager.observeAll(servers, resources);
+            const unfinished = this.stateManager.unfinishedServers();
+            if (unfinished.length > 0) {
+                const server = unfinished[turn++ % unfinished.length];
+                const reading = await fetchServerResources(
+                    this.caller,
+                    server.attributes.identifier,
+                    dbServer.serverUrl,
+                    dbServer.apiKey
+                );
+                this.stateManager.observeAll([server], [reading]);
+            }
 
             const progress = this.stateManager.progress();
             const pending = progress === 'pending' && Date.now() < deadline;

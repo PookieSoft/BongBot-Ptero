@@ -147,6 +147,26 @@ function serveObservations(observations: { state: string | null; uptime?: number
     });
 }
 
+// Serves several servers, choosing each state from the server's name and how many times it has been read.
+function serveServers(names: string[], stateOf: (name: string, read: number) => string) {
+    const reads: { name: string; at: number }[] = [];
+    vi.spyOn(caller, 'get').mockImplementation(async (_url, path) => {
+        if (path === '/api/client') {
+            return { data: names.map((name) => ({ attributes: { identifier: name, name, description: '' } })) };
+        }
+        const name = path!.split('/')[4];
+        reads.push({ name, at: Date.now() });
+        const current_state = stateOf(name, reads.filter((read) => read.name === name).length);
+        return {
+            attributes: {
+                current_state,
+                resources: { memory_bytes: 0, cpu_absolute: 0, disk_bytes: 0, uptime: 1000 },
+            },
+        };
+    });
+    return reads;
+}
+
 describe('server_status command', () => {
     let mockInteraction: any;
 
@@ -696,6 +716,26 @@ describe('server_status command', () => {
             expect(panel.fields[0].value).toContain('unknown');
             expect(panel.fields[1].value).toContain('offline');
             expect(reads.slow).toBe(6);
+        });
+
+        it('reads several servers in turn, and stops reading each one once it finishes', async () => {
+            // The first two reads of each server open the panel and take the baseline
+            const reads = serveServers(['quick', 'slow'], (name, read) =>
+                read > (name === 'quick' ? 2 : 5) ? 'offline' : 'running'
+            );
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            const watched = reads.slice(4);
+            expect(watched.map(({ name }) => name)).toEqual(['quick', 'slow', 'slow', 'slow', 'slow']);
+            const gaps = watched.slice(1).map(({ at }, index) => at - watched[index].at);
+            expect(gaps.every((gap) => gap >= 500)).toBe(true);
+            const panels = component.editReply.mock.calls.map(([options]) => options).filter(({ embeds }) => embeds);
+            const states = panels.map(({ embeds }) => embeds[0].data.fields.map((field: any) => field.value));
+            expect(states[0]).toEqual([expect.stringContaining('offline'), expect.stringContaining('running')]);
+            expect(panels.at(-1).embeds[0].data.description).toBe('✅ Action complete.');
         });
 
         it('should setup a collector with correct timeout', async () => {
