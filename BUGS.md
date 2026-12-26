@@ -142,29 +142,6 @@ No throttling or backoff if Pterodactyl rate-limits the requests.
 
 ## 3. Type Safety / Async Gaps
 
-### 3.1 fetchServerResources Returns null for All Errors
-
-**Location**: `pterodactylApi.ts`
-**Severity**: MEDIUM
-
-```typescript
-} catch {
-    return null;
-}
-```
-
-All failure modes — network errors, SSRF rejection, 401, 404, 500 — collapse to `null`. Callers cannot distinguish between "server offline" and "cannot reach panel".
-
-**Fix:** Return a discriminated union:
-
-```typescript
-type ApiResult<T> =
-    | { status: 'ok'; data: T }
-    | { status: 'error'; code: 'network' | 'notfound' | 'auth'; message: string };
-```
-
----
-
 ### 3.3 Unsafe Type Cast After Promise.allSettled
 
 **Location**: `server_status.ts`

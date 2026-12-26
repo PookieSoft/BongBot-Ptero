@@ -44,6 +44,7 @@ Where the rules in this file are more detailed than the skill, they take precede
 Import these from `@pookiesoft/bongbot-core`. Do not duplicate them locally:
 
 - `Caller` - HTTP client wrapper with SSRF protection. Its constructor takes `allowedHosts: string[]`, read from `PTERODACTYL_ALLOWED_HOSTS`
+- `HttpError` - Thrown by `Caller` for a non-`2xx` response, with its `status`
 - `buildError`, `buildUnknownError` - Standardized error response formatting
 - `EMBED_BUILDER` - Discord embed construction utilities
 - `LOGGER` - Logging service
