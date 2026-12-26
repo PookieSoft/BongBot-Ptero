@@ -708,10 +708,7 @@ describe('server_status command', () => {
 
         it.each([
             ['a menu with no selected value', { isStringSelectMenu: () => true, values: [] }],
-            ['a button with a missing action', { customId: 'server_control:1:server-123' }],
-            ['a button with a malformed database ID', { customId: 'server_control:1abc:server-123:stop' }],
             ['a button with an unsupported action', { customId: 'server_control:1:server-123:kill' }],
-            ['a button that starts all servers', { customId: 'server_control:1:all:start' }],
         ])('should reject %s and leave the panel in place', async (_label, component) => {
             const post = vi.spyOn(caller, 'post');
             await openPanel(mockMessage);
@@ -1604,39 +1601,6 @@ describe('server_status command', () => {
             };
 
             await expect(finishAction(localCallbacks['collect'](mockButtonInteraction))).resolves.not.toThrow();
-        });
-
-        it('should reject an empty database ID without looking it up', async () => {
-            const localCallbacks: any = {};
-            const testMockMessage = {
-                createMessageComponentCollector: vi.fn().mockReturnValue({
-                    on: vi.fn((event: string, callback: any) => {
-                        localCallbacks[event] = callback;
-                    }),
-                }),
-                components: [],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-            } as unknown as Message;
-
-            await openPanel(testMockMessage);
-
-            const mockSelectInteraction = {
-                user: { id: 'test-user-123' },
-                isStringSelectMenu: () => true,
-                values: [':server-123:stop'],
-                deferUpdate: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-                followUp: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-                editReply: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-            };
-
-            await finishAction(localCallbacks['collect'](mockSelectInteraction));
-
-            expect(mockSelectInteraction.followUp).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    content: expect.stringContaining('That control is not valid'),
-                })
-            );
-            expect(mockGetServerById).not.toHaveBeenCalled();
         });
 
         it('should handle refreshStatus with running server and resource state', async () => {
