@@ -29,6 +29,15 @@ describe('Standalone Bot', () => {
         once = vi.spyOn(process, 'once').mockReturnValue(process);
     });
 
+    // Starts the bot, then runs the handler it registered for the signal
+    async function stopWith(signal: string) {
+        const exit = vi.spyOn(process, 'exit').mockImplementation((() => order.push('exit')) as any);
+        vi.resetModules();
+        await import('../src/standalone.js');
+        await once.mock.calls.find(([event]) => event === signal)?.[1]();
+        return exit;
+    }
+
     afterEach(() => {
         vi.restoreAllMocks();
     });
@@ -43,12 +52,8 @@ describe('Standalone Bot', () => {
 
     it.each(['SIGINT', 'SIGTERM'])('closes the command, then disconnects and exits on %s', async (signal) => {
         order.length = 0;
-        const exit = vi.spyOn(process, 'exit').mockImplementation((() => order.push('exit')) as any);
-        vi.resetModules();
-        await import('../src/standalone.js');
-        const stop = once.mock.calls.find(([event]) => event === signal)?.[1];
 
-        await stop?.();
+        const exit = await stopWith(signal);
 
         expect(order).toEqual(['close', 'disconnect', 'exit']);
         expect(exit).toHaveBeenCalledWith(0);
@@ -60,11 +65,8 @@ describe('Standalone Bot', () => {
     ])('still exits when %s fails', async (_label, step) => {
         const error = new Error('failed');
         step.mockRejectedValueOnce(error);
-        const exit = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
-        vi.resetModules();
-        await import('../src/standalone.js');
 
-        await once.mock.calls.find(([event]) => event === 'SIGTERM')?.[1]();
+        const exit = await stopWith('SIGTERM');
 
         expect(bot.logger.error).toHaveBeenCalledWith(error);
         expect(bot.destroy).toHaveBeenCalled();
