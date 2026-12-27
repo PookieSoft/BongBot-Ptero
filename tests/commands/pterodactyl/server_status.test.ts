@@ -1035,34 +1035,24 @@ describe('server_status command', () => {
             ['restart', 'server-123', '🔄 Restarting server...'],
             ['stop', 'server-123', '⏹️ Stopping server...'],
             ['stop', 'all', '⏹️ Stopping all servers...'],
-        ])('says on the panel that a %s of %s is in progress', async (action, identifier, text) => {
-            serveObservations([{ state: 'starting' }]);
+        ])('shows a %s of %s on the panel without sending a message', async (action, identifier, text) => {
+            serveObservations([
+                { state: 'starting' },
+                { state: 'starting' },
+                { state: 'starting' },
+                { state: 'offline' },
+                { state: 'running' },
+            ]);
             await openPanel(mockMessage);
             const component = { ...actionInteraction(action), customId: `server_control:1:${identifier}:${action}` };
 
             await finishAction(collectorCallbacks['collect'](component));
 
-            expect(renderedStates(component)[0].description).toBe(`${text} Status will update automatically.`);
-        });
-
-        it('should handle button interaction with stop action', async () => {
-            serveObservations([{ state: 'running' }, { state: 'running' }, { state: 'offline' }]);
-            await openPanel(mockMessage);
-
-            const mockButtonInteraction = {
-                user: { id: 'test-user-123' },
-                isStringSelectMenu: () => false,
-                customId: 'server_control:1:server-123:stop',
-                deferUpdate: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-                followUp: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-                editReply: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-            };
-
-            await finishAction(collectorCallbacks['collect'](mockButtonInteraction));
-
-            expect(mockButtonInteraction.deferUpdate).toHaveBeenCalled();
-            expect(mockButtonInteraction.followUp).not.toHaveBeenCalled();
-            expect(renderedStates(mockButtonInteraction).at(-1)?.description).toBe('✅ Action complete.');
+            const renders = renderedStates(component);
+            expect(renders[0].description).toBe(`${text} Status will update automatically.`);
+            expect(renders.at(-1)?.description).toBe('✅ Action complete.');
+            expect(component.deferUpdate).toHaveBeenCalled();
+            expect(component.followUp).not.toHaveBeenCalled();
         });
 
         it('should handle select menu interaction with start action', async () => {
@@ -1081,48 +1071,6 @@ describe('server_status command', () => {
 
             expect(mockSelectInteraction.deferUpdate).toHaveBeenCalled();
             expect(mockSelectInteraction.followUp).not.toHaveBeenCalled();
-        });
-
-        it('should handle restart action', async () => {
-            serveObservations([
-                { state: 'running', uptime: 1000 },
-                { state: 'running', uptime: 1000 },
-                { state: 'running', uptime: 100 },
-            ]);
-            await openPanel(mockMessage);
-
-            const mockInteraction2 = {
-                user: { id: 'test-user-123' },
-                isStringSelectMenu: () => false,
-                customId: 'server_control:1:server-123:restart',
-                deferUpdate: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-                followUp: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-                editReply: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-            };
-
-            await finishAction(collectorCallbacks['collect'](mockInteraction2));
-
-            expect(renderedStates(mockInteraction2).at(-1)?.description).toBe('✅ Action complete.');
-            expect(mockInteraction2.followUp).not.toHaveBeenCalled();
-        });
-
-        it('should handle stop all action', async () => {
-            serveObservations([{ state: 'running' }, { state: 'running' }, { state: 'offline' }]);
-            await openPanel(mockMessage);
-
-            const mockButtonInteraction = {
-                user: { id: 'test-user-123' },
-                isStringSelectMenu: () => false,
-                customId: 'server_control:1:all:stop',
-                deferUpdate: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-                followUp: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-                editReply: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-            };
-
-            await finishAction(collectorCallbacks['collect'](mockButtonInteraction));
-
-            expect(renderedStates(mockButtonInteraction).at(-1)?.description).toBe('✅ Action complete.');
-            expect(mockButtonInteraction.followUp).not.toHaveBeenCalled();
         });
 
         it('should handle stop all with partial failures', async () => {
