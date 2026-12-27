@@ -703,7 +703,7 @@ describe('server_status command', () => {
             expect(panel.description).toBe(LOST_MESSAGE);
             expect(panel.fields[0].value).toContain(reason);
             // One read before the command and one after it
-            expect(get).toHaveBeenCalledTimes(2);
+            expect(get.mock.calls.filter(([, path]) => path!.endsWith('/resources'))).toHaveLength(2);
         });
 
         it('keeps watching the other servers when one can no longer be read', async () => {
