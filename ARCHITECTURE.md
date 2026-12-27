@@ -249,7 +249,7 @@ These rules now cover servers whose websocket is unavailable. Section 6.6 descri
 
 ### 6.4 Decrypting API Keys Only When Needed (#71)
 
-`getServersByUserId` returns a user's registrations without their API keys. `getServerById` and `getServerByName` return one registration with its key decrypted. Listing servers decrypts nothing, and opening the manage panel decrypts only the chosen server's key.
+`getServersByUserId` and `getServerByName` return registrations without their API keys. `getServerById` returns one registration with its key decrypted. Listing servers decrypts nothing, and opening the manage panel decrypts only the chosen server's key. Updating a panel decrypts the stored key only if the user gives no new one, so a key that cannot be decrypted can be replaced (#123).
 
 The reason is reliability. A key that cannot be decrypted used to break the list and manage commands for all of the user's servers. Now it affects only the server it belongs to.
 

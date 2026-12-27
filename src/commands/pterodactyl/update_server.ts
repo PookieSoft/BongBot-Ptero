@@ -34,7 +34,7 @@ export default class UpdateServer {
             if (apiKey) updates.apiKey = apiKey.trim();
 
             const finalUrl = updates.serverUrl || existingServer.serverUrl;
-            const finalApiKey = updates.apiKey || existingServer.apiKey;
+            const finalApiKey = updates.apiKey || this.db.getServerById(existingServer.id)!.apiKey;
             try {
                 await fetchServers(this.caller, finalUrl, finalApiKey);
             } catch (error) {
