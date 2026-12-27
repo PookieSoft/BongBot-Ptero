@@ -1286,6 +1286,8 @@ describe('server_status command', () => {
 
             expect(mockInteraction.editReply).toHaveBeenCalledWith({ message: mockMessage, components: [] });
             expect(closed).not.toHaveBeenCalled();
+            // A host bot that closes the command itself must find the panel and wait for it too
+            expect(openPanels.size).toBe(1);
             finishEdit();
             await closing;
             expect(openPanels.size).toBe(0);
