@@ -127,6 +127,47 @@ describe('register_server command', () => {
             expect((result as any).content).toContain('My Test Server');
         });
 
+        describe('permission check', () => {
+            const NEEDED = ['websocket.connect', 'control.start', 'control.stop', 'control.restart'];
+
+            // Lists one server the user does not own, for which the panel gives this answer
+            async function registerWith(answer: HttpResponse<any>, attributes: object = {}): Promise<string> {
+                const listed = { identifier: 'abc', name: 'Survival', server_owner: false, ...attributes };
+                server.use(
+                    http.get(`${testServerUrl}/api/client`, () =>
+                        HttpResponse.json({ data: [{ attributes: listed }] })
+                    ),
+                    http.get(`${testServerUrl}/api/client/servers/abc`, () => answer)
+                );
+                const result: any = await registerServerExecute(mockInteraction as ChatInputCommandInteraction);
+                expect(mockAddServer).toHaveBeenCalled();
+                return result.content;
+            }
+            const permissions = (granted: string[]) => HttpResponse.json({ meta: { user_permissions: granted } });
+
+            it('should name the permissions the user is missing', async () => {
+                const content = await registerWith(permissions(['control.start', 'control.restart']));
+
+                expect(content).toContain('Successfully registered server');
+                expect(content).toContain('• Survival: `websocket.connect`, `control.stop`');
+            });
+
+            it.each([
+                ['has every permission it needs', permissions(NEEDED), {}],
+                ['has full access', permissions(['*']), {}],
+                ['owns the server', permissions([]), { server_owner: true }],
+                ['cannot be checked', new HttpResponse(null, { status: 500 }), {}],
+            ])('should not warn when the user %s', async (_label, answer, attributes) => {
+                expect(await registerWith(answer, attributes)).toBe(
+                    'Successfully registered server **My Test Server**!'
+                );
+            });
+
+            it("should keep the warning within Discord's limit of 2000 characters", async () => {
+                expect(await registerWith(permissions([]), { name: 'x'.repeat(2000) })).toHaveLength(2000);
+            });
+        });
+
         it('should remove trailing slash from server URL', async () => {
             const getString = vi.fn((key: string, _required?: boolean) => {
                 const options: { [key: string]: string } = {

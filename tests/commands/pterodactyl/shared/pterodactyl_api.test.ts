@@ -49,6 +49,19 @@ describe('fetchServerResources', () => {
         expect(await fetchResources()).toEqual({ failure: 'rate_limited', retryAfterSeconds });
     });
 
+    it('should give up on a panel that has not answered after 10 seconds', async () => {
+        const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(AbortSignal.abort(new Error('Timed out')));
+        get.mockImplementation(async (...args) => {
+            const signal: AbortSignal | undefined = args[5];
+            signal?.throwIfAborted();
+            return RESOURCES;
+        });
+
+        expect(await fetchResources()).toEqual({ failure: 'unknown' });
+        expect(timeout).toHaveBeenCalledWith(10000);
+        timeout.mockRestore();
+    });
+
     it('should report an empty response as an unknown failure', async () => {
         get.mockResolvedValue(null);
 

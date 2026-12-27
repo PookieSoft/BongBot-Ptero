@@ -1,6 +1,8 @@
 import { Caller, HttpError } from '@pookiesoft/bongbot-core';
 
 const MAX_CONCURRENT_REQUESTS = 5;
+/** Updates wait for each status read, so one that hangs must not hold them up for long. */
+const READ_TIMEOUT_MS = 10000;
 /** Used when a rate limited response does not say how long to wait. */
 const DEFAULT_RETRY_AFTER_SECONDS = 5;
 /** A command is reported as failed instead of waiting longer than this. */
@@ -11,6 +13,18 @@ export async function fetchServers(caller: Caller, serverUrl: string, apiKey: st
     const headers = buildHeaders(apiKey);
     const json: ApiResponse<PterodactylServer> = await caller.get(serverUrl, '/api/client', null, headers);
     return json.data;
+}
+
+/** Includes `*` when the user owns the server or is an administrator. */
+export async function fetchPermissions(
+    caller: Caller,
+    identifier: string,
+    serverUrl: string,
+    apiKey: string
+): Promise<string[]> {
+    await caller.validateServerSSRF(serverUrl);
+    const { meta } = await caller.get(serverUrl, `/api/client/servers/${identifier}`, null, buildHeaders(apiKey));
+    return meta.user_permissions;
 }
 
 /** Never throws. A failure carries only its reason, because error messages can hold the panel's response. */
@@ -28,7 +42,9 @@ export async function fetchServerResources(
 
     try {
         const headers = buildHeaders(apiKey);
-        const resources = await caller.get(serverUrl, `/api/client/servers/${identifier}/resources`, null, headers);
+        const path = `/api/client/servers/${identifier}/resources`;
+        const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
+        const resources = await caller.get(serverUrl, path, null, headers, 'json', signal);
         return resources ?? { failure: 'unknown' };
     } catch (error) {
         return requestFailure(error);
@@ -102,7 +118,7 @@ function requestFailure(error: unknown): RequestFailure {
     return { failure: error instanceof TypeError ? 'network' : 'unknown' };
 }
 
-function buildHeaders(apiKey: string): { [key: string]: string } {
+export function buildHeaders(apiKey: string): { [key: string]: string } {
     return {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
@@ -115,6 +131,7 @@ export interface PterodactylServer {
         identifier: string;
         name: string;
         description: string;
+        server_owner: boolean;
     };
 }
 

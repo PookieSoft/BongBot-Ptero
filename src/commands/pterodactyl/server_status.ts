@@ -11,6 +11,7 @@ import {
     PterodactylServer,
     ResourceReading,
 } from './shared/pterodactyl_api.js';
+import { openServerSocket } from './shared/server_socket.js';
 import { buildServerStatusEmbed } from './shared/server_status_embed.js';
 import { buildServerControlComponents, disableAllComponents } from './shared/server_control_components.js';
 import { controlValue, parseComponentInteraction } from './shared/component_id.js';
@@ -215,33 +216,68 @@ export default class ServerStatus {
             return;
         }
 
+        const watching = new AbortController();
         try {
-            await this.pollUntilComplete(componentInteraction, dbServer, { action, identifier, failureMessage });
+            await this.watchUntilComplete(componentInteraction, dbServer, {
+                action,
+                identifier,
+                failureMessage,
+                followed: this.followServers(dbServer, watching.signal),
+            });
         } finally {
+            watching.abort();
             this.stateManager.clearActions(this.stateManager.targets(identifier));
         }
     }
 
+    /** Opens a websocket for each commanded server. The returned set holds the servers now reporting over one. */
+    private followServers(dbServer: StoredPterodactylServer, signal: AbortSignal): Set<string> {
+        const followed = new Set<string>();
+        void mapInBatches(this.stateManager.unfinishedServers(), async (server) => {
+            const { identifier } = server.attributes;
+            try {
+                const socket = await openServerSocket(
+                    this.caller,
+                    identifier,
+                    dbServer.serverUrl,
+                    dbServer.apiKey,
+                    signal,
+                    (reading) => {
+                        followed.add(identifier);
+                        this.stateManager.observe(server, reading);
+                    }
+                );
+                socket.addEventListener('close', () => followed.delete(identifier));
+            } catch (error) {
+                this._logger.debug(`No websocket for ${identifier}: ${(error as Error).message}`);
+            }
+        });
+        return followed;
+    }
+
     /**
-     * Reads one unfinished server at a time, so the request rate stays the same however many are watched.
-     * Renders every change it sees, until each commanded server completes or is lost, or the deadline passes.
+     * Polls the servers that no websocket is reporting on, one at a time, so the request rate stays the same
+     * however many are watched. Renders every change until each commanded server completes or is lost, or the
+     * deadline passes.
      */
-    private async pollUntilComplete(
+    private async watchUntilComplete(
         componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
         dbServer: StoredPterodactylServer,
-        context: { action: ActionType; identifier: string; failureMessage: string }
+        context: { action: ActionType; identifier: string; failureMessage: string; followed: Set<string> }
     ): Promise<void> {
         const deadline = Date.now() + ACTION_TIMEOUT_MS;
         const servers = this.stateManager.targets(context.identifier);
         let turn = 0;
+        let nextPollAt = 0;
         let lastStates: string[] = [];
         let lastDescription = '';
 
         while (!this.cancelled) {
-            let waitMs = ACTION_POLL_INTERVAL_MS;
-            const unfinished = this.stateManager.unfinishedServers();
-            if (unfinished.length > 0 && Date.now() < deadline) {
-                waitMs = await this.readServer(dbServer, unfinished[turn++ % unfinished.length]);
+            const unfollowed = this.stateManager
+                .unfinishedServers()
+                .filter(({ attributes }) => !context.followed.has(attributes.identifier));
+            if (unfollowed.length > 0 && Date.now() >= nextPollAt && Date.now() < deadline) {
+                nextPollAt = await this.readServer(dbServer, unfollowed[turn++ % unfollowed.length], context.followed);
             }
 
             const progress = this.stateManager.progress();
@@ -261,7 +297,7 @@ export default class ServerStatus {
             }
 
             if (!pending) return;
-            await delay(Math.min(waitMs, deadline - Date.now()));
+            await delay(Math.min(ACTION_POLL_INTERVAL_MS, deadline - Date.now()));
         }
     }
 
@@ -281,13 +317,18 @@ export default class ServerStatus {
         });
     }
 
-    /** Returns how long to wait before the next read, which is longer if the panel is limiting requests. */
-    private async readServer(dbServer: StoredPterodactylServer, server: PterodactylServer): Promise<number> {
+    /** Returns the earliest time for the next read, which is later if the panel is limiting requests. */
+    private async readServer(
+        dbServer: StoredPterodactylServer,
+        server: PterodactylServer,
+        followed: Set<string>
+    ): Promise<number> {
         const { identifier } = server.attributes;
         const reading = await fetchServerResources(this.caller, identifier, dbServer.serverUrl, dbServer.apiKey);
-        this.stateManager.observe(server, reading);
+        // The panel can repeat a reading for 20 seconds, so one from the websocket is newer
+        if (!followed.has(identifier)) this.stateManager.observe(server, reading);
         const retryAfterSeconds = 'failure' in reading ? (reading.retryAfterSeconds ?? 0) : 0;
-        return Math.max(ACTION_POLL_INTERVAL_MS, retryAfterSeconds * 1000);
+        return Date.now() + retryAfterSeconds * 1000;
     }
 
     private async baselineServers(dbServer: StoredPterodactylServer, identifier: string): Promise<void> {
