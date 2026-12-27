@@ -249,7 +249,6 @@ export default class ServerStatus {
             const unfinished = this.stateManager.unfinishedServers();
             if (unfinished.length > 0 && Date.now() < deadline) {
                 waitMs = await this.readServer(dbServer, unfinished[turn++ % unfinished.length]);
-                if (this.cancelled) return;
             }
 
             const progress = this.stateManager.progress();
@@ -280,6 +279,7 @@ export default class ServerStatus {
         description: string,
         disabled: boolean = false
     ): Promise<void> {
+        if (this.cancelled) return;
         const servers = this.stateManager.managedServers();
         const resources = this.stateManager.currentResources();
         await componentInteraction.editReply({
@@ -333,6 +333,7 @@ export default class ServerStatus {
                 return;
             }
             const { servers, resources } = await this.collectServerInfo(dbServer.serverUrl, dbServer.apiKey);
+            if (this.cancelled) return;
 
             const embed = buildServerStatusEmbed(
                 servers,

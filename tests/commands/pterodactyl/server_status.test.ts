@@ -1248,6 +1248,28 @@ describe('server_status command', () => {
             expect(redraws).toHaveLength(0);
         });
 
+        it.each([
+            ['is refreshed after a failed command', 500, undefined],
+            ['reports a limited command', 429, 40],
+        ])('does not redraw the panel if it closes while it %s', async (_label, status, retryAfter) => {
+            const reads = serveServers(['busy'], () => {
+                if (status === 500 && reads.length === 3) collectorCallbacks['end']();
+                return 'running';
+            });
+            vi.spyOn(caller, 'post').mockRejectedValue(new MockHttpError(status, 'Refused', retryAfter));
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+            component.followUp.mockImplementation(async ({ content }: any) => {
+                if (status === 429 && content.includes('Failed')) collectorCallbacks['end']();
+            });
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(mockInteraction.editReply).toHaveBeenCalledWith({ message: mockMessage, components: [] });
+            const redraws = component.editReply.mock.calls.filter(([options]) => options.embeds);
+            expect(redraws).toHaveLength(0);
+        });
+
         it('logs an error when the buttons cannot be removed', async () => {
             const loggerSpy = vi.spyOn(mockLogger, 'error').mockImplementation(() => {});
             const editError = new Error('Failed to edit');
