@@ -230,7 +230,7 @@ export default class ServerStatus {
         void mapInBatches(this.stateManager.unfinishedServers(), async (server) => {
             const { identifier } = server.attributes;
             try {
-                await openServerSocket(
+                const socket = await openServerSocket(
                     this.caller,
                     identifier,
                     dbServer.serverUrl,
@@ -241,6 +241,7 @@ export default class ServerStatus {
                         this.stateManager.observe(server, reading);
                     }
                 );
+                socket.addEventListener('close', () => followed.delete(identifier));
             } catch (error) {
                 this._logger.debug(`No websocket for ${identifier}, so polling it: ${(error as Error).message}`);
             }

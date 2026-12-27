@@ -811,6 +811,21 @@ describe('server_status command', () => {
             expect(reads.length).toBeLessThanOrEqual(5);
         });
 
+        it('polls a server again when its websocket closes', async () => {
+            const reads = serveServers(['dropped'], (_name, read) => (read > 3 ? 'offline' : 'running'));
+            serveSockets((_name, sendState, socket) => {
+                setTimeout(() => sendState('stopping'));
+                setTimeout(() => socket.close(), 2000);
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:dropped:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.description).toBe('✅ Action complete.');
+            expect(reads.at(-1)!.at - reads[0].at).toBeGreaterThanOrEqual(2000);
+        });
+
         it('waits as long as the panel asks before reading again', async () => {
             const reads = serveServers(['busy'], (_name, read) => {
                 if (read === 3) throw new MockHttpError(429, 'Network response was not ok', 20);
