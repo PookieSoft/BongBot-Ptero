@@ -110,7 +110,7 @@ npx vitest
 
 ### Entry Point and Bot Lifecycle
 
-`src/standalone.ts` starts the standalone bot by calling bongbot-core's `startWithFunctions` with the repo owner and name, `buildCommands`, and the extra command functions to wire up (`setupCollector`). Core handles config validation, logging, command registration, the `interactionCreate` and `clientReady` handlers, and login.
+`src/standalone.ts` starts the standalone bot by calling bongbot-core's `startWithFunctions` with the repo owner and name, `buildCommands`, and the extra command functions to wire up (`setupCollector`). Core handles config validation, logging, command registration, the `interactionCreate` and `clientReady` handlers, and login. On `SIGINT` or `SIGTERM`, `standalone.ts` closes the `pterodactyl` command, disconnects and exits.
 
 `src/index.ts` is the package entry for composite bots. It exports the `pterodactyl` master command.
 
@@ -122,6 +122,7 @@ Every command exports:
 - `execute(interaction, bot)`: Main handler for slash commands
 - `fullDesc`: Object with `description` and `options` for the help command
 - `setupCollector(interaction, message)` (optional): Sets up button/select collectors
+- `close()` (optional): Releases what the command holds. The host bot calls it on shutdown, before disconnecting
 
 Commands are registered in `src/commands/build_commands.ts`, which passes them to bongbot-core's `commandBuilder`. Add new commands to the array there.
 

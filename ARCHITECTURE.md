@@ -261,6 +261,18 @@ Speed was not a real problem. Median time for the database reads, on a developme
 
 Each key takes about 2 µs to decrypt, so caching keys or decrypting them asynchronously is not worth the extra code.
 
+### 6.5 Shutting Down (#76)
+
+The host bot owns shutdown. A host is the program that starts the bot: `standalone.ts` here, or a composite bot such as BongBot. The `pterodactyl` command has a `close()` method for the host to call.
+
+- **What `close()` does**: stops every open manage panel, removes its buttons and then closes the database. Calling it again is safe.
+- **Order**: call it before disconnecting, because messages cannot be edited afterwards.
+- **Signals**: only `standalone.ts` listens for `SIGINT` and `SIGTERM`. The package never does, so it cannot compete with its host's handlers.
+- **Failures**: if a step fails, the standalone bot logs the error, continues with the next step and exits.
+- **No time limit**: `close()` waits for Discord to accept the message edits. Docker ends the process after 10 seconds by default if that takes too long.
+
+BongBot and BongBot-AI already close the chat command this way. The alternative was for bongbot-core to handle shutdown for every bot, but bots with their own handlers would need changing too. [BongBot-Core #142](https://github.com/PookieSoft/BongBot-Core/issues/142) keeps that option open.
+
 ---
 
 ## 7. Summary

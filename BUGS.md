@@ -132,25 +132,6 @@ if (result.status === 'fulfilled') { ... }
 
 ## 4. Resource Cleanup
 
-### 4.1 No Graceful Shutdown Handler
-
-**Location**: `databasePool.ts`, `index.ts`
-**Severity**: MEDIUM
-
-No `SIGTERM` / `SIGINT` handlers are registered. When the container stops, the SQLite connection may not flush WAL writes and active Discord collectors are never cleaned up.
-
-**Fix:**
-
-```typescript
-process.on('SIGTERM', async () => {
-    DatabasePool.getInstance().closeAll();
-    bot.destroy();
-    process.exit(0);
-});
-```
-
----
-
 ### 4.2 Collector Has No Idle Timeout
 
 **Location**: `server_status.ts`
@@ -179,6 +160,5 @@ message.createMessageComponentCollector({ time: 600000, idle: 300000 });
 | Empty `.catch(() => {})` in setupCollector              | MEDIUM   | Error Handling   |
 | `pollUntilStateChange` returns before interval resolves | HIGH     | Logic Error      |
 | O(n) server lookup by name                              | MEDIUM   | Performance      |
-| No graceful shutdown handler                            | MEDIUM   | Resource Cleanup |
 | No idle timeout on collector                            | MEDIUM   | Resource Cleanup |
 | Unsafe `PromiseFulfilledResult` cast                    | LOW      | Type Safety      |
