@@ -34,11 +34,11 @@ vi.mock('../../../src/services/database_pool.js', () => ({
 // Mock the subcommand modules as classes
 const mockRegisterExecute = vi.fn<() => Promise<any>>();
 const mockListExecute = vi.fn<() => Promise<any>>();
-const mockServerStatusExecute = vi.fn<() => Promise<any>>();
+const mockServerStatusExecute = vi.fn<(...args: any[]) => Promise<any>>();
 const mockUpdateExecute = vi.fn<() => Promise<any>>();
 const mockRemoveExecute = vi.fn<() => Promise<any>>();
 const mockSetupCollector = vi.fn<(...args: any[]) => Promise<any>>();
-const constructedWith: unknown[] = [];
+const usedStateManagers: unknown[] = [];
 
 vi.mock('../../../src/commands/pterodactyl/register_server.js', () => ({
     default: class MockRegisterServer {
@@ -54,11 +54,20 @@ vi.mock('../../../src/commands/pterodactyl/list_servers.js', () => ({
 
 vi.mock('../../../src/commands/pterodactyl/server_status.js', () => ({
     default: class MockServerStatus {
-        constructor(_db: unknown, _caller: unknown, _logger: unknown, stateManager: unknown) {
-            constructedWith.push(stateManager);
+        constructor(
+            _db: unknown,
+            _caller: unknown,
+            _logger: unknown,
+            private stateManager: unknown
+        ) {}
+        execute(interaction: unknown) {
+            usedStateManagers.push(this.stateManager);
+            return mockServerStatusExecute(interaction);
         }
-        execute = mockServerStatusExecute;
-        setupCollector = mockSetupCollector;
+        setupCollector(...args: unknown[]) {
+            usedStateManagers.push(this.stateManager);
+            return mockSetupCollector(...args);
+        }
     },
 }));
 
@@ -105,10 +114,10 @@ describe('pterodactyl master command', () => {
         expect(typeof pterodactylCommand.setupCollector).toBe('function');
     });
 
-    it('should call setupCollector and delegate to ServerStatus', () => {
+    it('should call setupCollector and delegate to ServerStatus', async () => {
         const mockInteraction = {
             options: {
-                getSubcommand: vi.fn(),
+                getSubcommand: vi.fn(() => 'manage'),
             },
         } as unknown as ChatInputCommandInteraction;
         const mockMessage = {
@@ -117,13 +126,14 @@ describe('pterodactyl master command', () => {
             }),
         } as unknown as Message;
 
+        await pterodactylCommand.execute(mockInteraction);
         pterodactylCommand.setupCollector(mockInteraction, mockMessage);
 
         expect(mockSetupCollector).toHaveBeenCalledWith(mockInteraction, mockMessage, expect.any(Set));
     });
 
     it('gives a panel one state manager across execute and setupCollector', async () => {
-        constructedWith.length = 0;
+        usedStateManagers.length = 0;
         const panel = {
             options: { getSubcommand: vi.fn(() => 'manage') },
         } as unknown as ChatInputCommandInteraction;
@@ -134,20 +144,22 @@ describe('pterodactyl master command', () => {
         await pterodactylCommand.execute(panel);
         pterodactylCommand.setupCollector(panel, mockMessage);
 
-        expect(constructedWith[0]).toBe(constructedWith[1]);
+        expect(usedStateManagers[0]).toBe(usedStateManagers[1]);
 
         const otherPanel = {
             options: { getSubcommand: vi.fn(() => 'manage') },
         } as unknown as ChatInputCommandInteraction;
         await pterodactylCommand.execute(otherPanel);
 
-        expect(constructedWith[2]).not.toBe(constructedWith[0]);
+        expect(usedStateManagers[2]).not.toBe(usedStateManagers[0]);
     });
 
     it('closes every open panel before the database, and can be closed again', async () => {
         const order: string[] = [];
         mockCloseAll.mockImplementation(() => order.push('database'));
-        pterodactylCommand.setupCollector({} as any, {} as any);
+        const panel = { options: { getSubcommand: () => 'manage' } } as any;
+        await pterodactylCommand.execute(panel);
+        pterodactylCommand.setupCollector(panel, {} as any);
         const openPanels = mockSetupCollector.mock.lastCall![2];
         for (const name of ['first panel', 'second panel']) {
             const closePanel = async () => {
