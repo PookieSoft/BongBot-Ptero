@@ -207,6 +207,7 @@ describe('server_status command', () => {
 
         mockInteraction = {
             ...baseInteraction,
+            editReply: vi.fn<() => Promise<any>>().mockResolvedValue(undefined),
             user: {
                 ...baseInteraction.user,
                 id: 'test-user-123',
@@ -481,7 +482,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             };
         });
 
@@ -1213,22 +1213,20 @@ describe('server_status command', () => {
 
             collectorCallbacks['end']();
 
-            expect(mockMessage.edit).toHaveBeenCalledWith({
-                components: [],
-            });
+            expect(mockInteraction.editReply).toHaveBeenCalledWith({ message: mockMessage, components: [] });
         });
 
         it('lets a shutdown close the panel and wait until its buttons are gone', async () => {
             await openPanel(mockMessage);
             let finishEdit = () => {};
-            mockMessage.edit.mockReturnValue(new Promise<void>((resolve) => (finishEdit = resolve)));
+            mockInteraction.editReply.mockReturnValue(new Promise<void>((resolve) => (finishEdit = resolve)));
             const closed = vi.fn();
             expect(openPanels.size).toBe(1);
 
             const closing = [...openPanels][0]().then(closed);
             await new Promise((resolve) => setImmediate(resolve));
 
-            expect(mockMessage.edit).toHaveBeenCalledWith({ components: [] });
+            expect(mockInteraction.editReply).toHaveBeenCalledWith({ message: mockMessage, components: [] });
             expect(closed).not.toHaveBeenCalled();
             finishEdit();
             await closing;
@@ -1245,15 +1243,15 @@ describe('server_status command', () => {
 
             await finishAction(collectorCallbacks['collect'](component));
 
-            expect(mockMessage.edit).toHaveBeenCalledWith({ components: [] });
+            expect(mockInteraction.editReply).toHaveBeenCalledWith({ message: mockMessage, components: [] });
             const redraws = component.editReply.mock.calls.filter(([options]) => options.embeds);
             expect(redraws).toHaveLength(0);
         });
 
-        it('should handle message.edit rejection on collector end', async () => {
+        it('logs an error when the buttons cannot be removed', async () => {
             const loggerSpy = vi.spyOn(mockLogger, 'error').mockImplementation(() => {});
             const editError = new Error('Failed to edit');
-            mockMessage.edit = vi.fn<() => Promise<any>>().mockRejectedValue(editError);
+            mockInteraction.editReply.mockRejectedValue(editError);
 
             await openPanel(mockMessage);
 
@@ -1300,7 +1298,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1383,7 +1380,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1461,7 +1457,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1599,7 +1594,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1663,7 +1657,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1708,7 +1701,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1755,7 +1747,6 @@ describe('server_status command', () => {
                     }),
                 }),
                 components: [],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             setupCollector(nonManageInteraction, testMockMessage);
@@ -1781,7 +1772,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1841,7 +1831,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);

@@ -150,7 +150,8 @@ export default class ServerStatus {
             this.openPanels.delete(closePanel);
             this.cancelled = true;
             this.stateManager.flushState();
-            await message.edit({ components: [] }).catch((error) => {
+            // The panel is ephemeral, so Discord only accepts edits made through its interaction
+            await interaction.editReply({ message, components: [] }).catch((error) => {
                 this._logger.error(error, interaction);
             });
         };
