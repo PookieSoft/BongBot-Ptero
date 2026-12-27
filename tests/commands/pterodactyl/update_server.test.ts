@@ -25,12 +25,14 @@ const server = setupServer(...handlers);
 const mockUpdateServer = vi.fn();
 const mockGetServersByUserId = vi.fn();
 const mockGetServerByName = vi.fn();
+const mockGetServerById = vi.fn();
 const mockDbClose = vi.fn();
 
 const mockDb = {
     updateServer: mockUpdateServer,
     getServersByUserId: mockGetServersByUserId,
     getServerByName: mockGetServerByName,
+    getServerById: mockGetServerById,
     close: mockDbClose,
 };
 
@@ -107,13 +109,14 @@ describe('update_server command', () => {
             ephemeral: true,
         });
 
-        mockGetServerByName.mockReturnValue({
+        const stored = {
             id: 1,
             userId: 'test-user-123',
             serverName: 'Test Server',
             serverUrl: existingServerUrl,
-            apiKey: 'existing-api-key',
-        });
+        };
+        mockGetServerByName.mockReturnValue(stored);
+        mockGetServerById.mockReturnValue({ ...stored, apiKey: 'existing-api-key' });
     });
 
     describe('execute function', () => {
@@ -149,6 +152,42 @@ describe('update_server command', () => {
                 apiKey: 'new-api-key-123',
             });
             expect(result.content).toContain('API key');
+        });
+
+        it('should replace an API key that cannot be decrypted', async () => {
+            mockGetServerById.mockImplementation(() => {
+                throw new Error('Invalid ciphertext format');
+            });
+            (mockInteraction.options!.getString as Mock).mockImplementation(
+                (name: string) => ({ server_name: 'Test Server', api_key: 'new-api-key-123' })[name] ?? null
+            );
+
+            await updateServerExecute(mockInteraction as ChatInputCommandInteraction);
+
+            expect(mockUpdateServer).toHaveBeenCalledWith('test-user-123', 'Test Server', {
+                apiKey: 'new-api-key-123',
+            });
+        });
+
+        it('should check a new URL with the stored API key', async () => {
+            const get = vi.spyOn(caller, 'get');
+
+            await updateServerExecute(mockInteraction as ChatInputCommandInteraction);
+
+            const headers = expect.objectContaining({ Authorization: 'Bearer existing-api-key' });
+            expect(get).toHaveBeenCalledWith(testServerUrl, '/api/client', null, headers);
+        });
+
+        it('should report a stored API key that cannot be decrypted when only the URL changes', async () => {
+            const error = new Error('Invalid ciphertext format');
+            mockGetServerById.mockImplementation(() => {
+                throw error;
+            });
+
+            await updateServerExecute(mockInteraction as ChatInputCommandInteraction);
+
+            expect(mockBuildError).toHaveBeenCalledWith(mockInteraction, error);
+            expect(mockUpdateServer).not.toHaveBeenCalled();
         });
 
         it('should update both URL and API key', async () => {

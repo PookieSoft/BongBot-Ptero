@@ -118,14 +118,12 @@ export default class Database {
         return server;
     }
 
-    getServerByName(userId: string, serverName: string): StoredPterodactylServer | undefined {
-        const stmt = this.db.prepare('SELECT * FROM pterodactyl_servers WHERE userId = ? AND serverName = ?');
-        const server = stmt.get(userId, serverName) as StoredPterodactylServer | undefined;
-        if (!server) {
-            return server;
-        }
-        server.apiKey = this.decryptApiKey(server.apiKey);
-        return server;
+    /** Leaves out the API key, so a server can be found even if its key cannot be decrypted. */
+    getServerByName(userId: string, serverName: string): Omit<StoredPterodactylServer, 'apiKey'> | undefined {
+        const stmt = this.db.prepare(
+            'SELECT id, userId, serverName, serverUrl FROM pterodactyl_servers WHERE userId = ? AND serverName = ?'
+        );
+        return stmt.get(userId, serverName) as Omit<StoredPterodactylServer, 'apiKey'> | undefined;
     }
 
     /** Leaves out the API keys, so one that cannot be decrypted does not hide the user's other servers. */

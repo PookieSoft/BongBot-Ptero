@@ -188,14 +188,11 @@ describe('Database class', () => {
     });
 
     describe('getServerByName', () => {
-        it("should return the user's server with that name and its API key decrypted", () => {
-            const id = db.addServer(SERVER);
+        it("should return the user's server without its API key, even if the key cannot be decrypted", () => {
+            const { userId, serverName, serverUrl } = SERVER;
+            const id = insertRaw({ ...SERVER, apiKey: 'bad' });
 
-            expect(db.getServerByName(SERVER.userId, SERVER.serverName)).toEqual({
-                id,
-                ...SERVER,
-                createdAt: expect.any(String),
-            });
+            expect(db.getServerByName(userId, serverName)).toEqual({ id, userId, serverName, serverUrl });
         });
 
         it('should return undefined when the user has no server with that name', () => {
@@ -208,13 +205,6 @@ describe('Database class', () => {
             db.addServer({ ...SERVER, userId: 'user456' });
 
             expect(db.getServerByName(SERVER.userId, SERVER.serverName)).toBeUndefined();
-        });
-
-        it("should not decrypt the user's other API keys", () => {
-            db.addServer(SERVER);
-            insertRaw({ ...SERVER, serverName: 'Broken', serverUrl: 'https://broken.example.com', apiKey: 'bad' });
-
-            expect(db.getServerByName(SERVER.userId, SERVER.serverName)?.apiKey).toBe(SERVER.apiKey);
         });
     });
 
