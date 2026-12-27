@@ -98,6 +98,9 @@ vi.mock('@pookiesoft/bongbot-core', () => ({
             if (!response.ok) throw new MockHttpError(response.status, 'Network response was not ok');
             return response.json();
         }
+        async openWebSocket(..._args: Parameters<Caller['openWebSocket']>): Promise<WebSocket> {
+            throw new Error('Could not open the websocket.');
+        }
     },
 }));
 
@@ -157,6 +160,7 @@ function serveServers(names: string[], stateOf: (name: string, read: number) => 
             return { data: names.map((name) => ({ attributes: { identifier: name, name, description: '' } })) };
         }
         const name = path!.split('/')[4];
+        if (path!.endsWith('/websocket')) throw new MockHttpError(403, 'Network response was not ok');
         reads.push({ name, at: Date.now() });
         const current_state = stateOf(name, reads.filter((read) => read.name === name).length);
         return {
