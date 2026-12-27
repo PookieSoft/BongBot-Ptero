@@ -1061,7 +1061,7 @@ describe('server_status command', () => {
             await finishAction(collectorCallbacks['collect'](mockButtonInteraction));
 
             expect(mockButtonInteraction.deferUpdate).toHaveBeenCalled();
-            expect(mockButtonInteraction.followUp).toHaveBeenCalled();
+            expect(mockButtonInteraction.followUp).not.toHaveBeenCalled();
             expect(renderedStates(mockButtonInteraction).at(-1)?.description).toBe('✅ Action complete.');
         });
 
@@ -1080,11 +1080,7 @@ describe('server_status command', () => {
             await finishAction(collectorCallbacks['collect'](mockSelectInteraction));
 
             expect(mockSelectInteraction.deferUpdate).toHaveBeenCalled();
-            expect(mockSelectInteraction.followUp).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    content: expect.stringContaining('Starting'),
-                })
-            );
+            expect(mockSelectInteraction.followUp).not.toHaveBeenCalled();
         });
 
         it('should handle restart action', async () => {
@@ -1107,11 +1103,7 @@ describe('server_status command', () => {
             await finishAction(collectorCallbacks['collect'](mockInteraction2));
 
             expect(renderedStates(mockInteraction2).at(-1)?.description).toBe('✅ Action complete.');
-            expect(mockInteraction2.followUp).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    content: expect.stringContaining('Restarting'),
-                })
-            );
+            expect(mockInteraction2.followUp).not.toHaveBeenCalled();
         });
 
         it('should handle stop all action', async () => {
@@ -1130,11 +1122,7 @@ describe('server_status command', () => {
             await finishAction(collectorCallbacks['collect'](mockButtonInteraction));
 
             expect(renderedStates(mockButtonInteraction).at(-1)?.description).toBe('✅ Action complete.');
-            expect(mockButtonInteraction.followUp).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    content: expect.stringContaining('Stopping all servers'),
-                })
-            );
+            expect(mockButtonInteraction.followUp).not.toHaveBeenCalled();
         });
 
         it('should handle stop all with partial failures', async () => {
@@ -1898,10 +1886,7 @@ describe('server_status command', () => {
                 isStringSelectMenu: () => false,
                 customId: 'server_control:1:server-123:start',
                 deferUpdate: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
-                followUp: vi
-                    .fn<() => Promise<any>>()
-                    .mockResolvedValueOnce(undefined)
-                    .mockRejectedValueOnce(new Error('followUp failed')),
+                followUp: vi.fn<() => Promise<any>>().mockRejectedValueOnce(new Error('followUp failed')),
                 editReply: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             };
 

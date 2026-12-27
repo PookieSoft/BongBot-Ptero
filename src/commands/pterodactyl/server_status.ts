@@ -115,8 +115,6 @@ export default class ServerStatus {
             }
             const { dbServerId, identifier, action } = request;
 
-            await ephemeralFollowup(componentInteraction, this.getActionMessage(action, identifier));
-
             try {
                 await componentInteraction.editReply({
                     components: disableAllComponents(message.components),
