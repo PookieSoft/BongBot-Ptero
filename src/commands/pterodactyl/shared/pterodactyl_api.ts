@@ -13,6 +13,18 @@ export async function fetchServers(caller: Caller, serverUrl: string, apiKey: st
     return json.data;
 }
 
+/** Returns `*` alone for a user with full access. */
+export async function fetchPermissions(
+    caller: Caller,
+    identifier: string,
+    serverUrl: string,
+    apiKey: string
+): Promise<string[]> {
+    await caller.validateServerSSRF(serverUrl);
+    const { meta } = await caller.get(serverUrl, `/api/client/servers/${identifier}`, null, buildHeaders(apiKey));
+    return meta.user_permissions;
+}
+
 /** Never throws. A failure carries only its reason, because error messages can hold the panel's response. */
 export async function fetchServerResources(
     caller: Caller,
@@ -115,6 +127,7 @@ export interface PterodactylServer {
         identifier: string;
         name: string;
         description: string;
+        server_owner: boolean;
     };
 }
 
