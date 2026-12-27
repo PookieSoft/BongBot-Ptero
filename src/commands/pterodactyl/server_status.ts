@@ -216,17 +216,23 @@ export default class ServerStatus {
             return;
         }
 
+        const watching = new AbortController();
         try {
-            await this.pollUntilComplete(componentInteraction, dbServer, { action, identifier, failureMessage });
+            await this.watchUntilComplete(componentInteraction, dbServer, {
+                action,
+                identifier,
+                failureMessage,
+                followed: this.followServers(dbServer, watching.signal),
+            });
         } finally {
+            watching.abort();
             this.stateManager.clearActions(this.stateManager.targets(identifier));
         }
     }
 
-    /** Opens a websocket for each commanded server. Returns the identifiers of those reporting over one, kept up to date. */
-    private followServers(dbServer: StoredPterodactylServer): Set<string> {
+    /** Opens a websocket for each commanded server. The returned set holds the servers now reporting over one. */
+    private followServers(dbServer: StoredPterodactylServer, signal: AbortSignal): Set<string> {
         const followed = new Set<string>();
-        const { signal } = new AbortController();
         void mapInBatches(this.stateManager.unfinishedServers(), async (server) => {
             const { identifier } = server.attributes;
             try {
@@ -243,7 +249,7 @@ export default class ServerStatus {
                 );
                 socket.addEventListener('close', () => followed.delete(identifier));
             } catch (error) {
-                this._logger.debug(`No websocket for ${identifier}, so polling it: ${(error as Error).message}`);
+                this._logger.debug(`No websocket for ${identifier}: ${(error as Error).message}`);
             }
         });
         return followed;
@@ -251,16 +257,17 @@ export default class ServerStatus {
 
     /**
      * Polls the servers that no websocket is reporting on, one at a time, so the request rate stays the same
-     * however many are watched. Renders every change it sees, until each commanded server completes or is lost, or the deadline passes.
+     * however many are watched. Renders every change until each commanded server completes or is lost, or the
+     * deadline passes.
      */
-    private async pollUntilComplete(
+    private async watchUntilComplete(
         componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
         dbServer: StoredPterodactylServer,
-        context: { action: ActionType; identifier: string; failureMessage: string }
+        context: { action: ActionType; identifier: string; failureMessage: string; followed: Set<string> }
     ): Promise<void> {
         const deadline = Date.now() + ACTION_TIMEOUT_MS;
         const servers = this.stateManager.targets(context.identifier);
-        const followed = this.followServers(dbServer);
+        const { followed } = context;
         let turn = 0;
         let nextPollAt = 0;
         let lastStates: string[] = [];

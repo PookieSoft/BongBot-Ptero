@@ -860,6 +860,21 @@ describe('server_status command', () => {
             expect(Date.now() - start).toBeLessThan(22000);
         });
 
+        it.each([
+            ['the action completes', (sendState: (state: string) => void) => sendState('offline')],
+            ['time runs out', () => {}],
+            ['the panel closes', () => collectorCallbacks['end']()],
+        ])('closes its websockets when %s', async (_label, finish) => {
+            serveServers(['busy'], () => 'running');
+            const signals = serveSockets((_name, sendState) => setTimeout(() => finish(sendState), 1000));
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(signals.map((signal) => signal!.aborted)).toEqual([true]);
+        });
+
         it('waits as long as the panel asks before reading again', async () => {
             const reads = serveServers(['busy'], (_name, read) => {
                 if (read === 3) throw new MockHttpError(429, 'Network response was not ok', 20);
