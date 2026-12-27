@@ -1,7 +1,10 @@
 import { vi } from 'vitest';
 
+const mockOnShutdown = vi.hoisted(() => vi.fn());
+
 // Mock @pookiesoft/bongbot-core
 vi.mock('@pookiesoft/bongbot-core', () => ({
+    onShutdown: mockOnShutdown,
     Caller: vi.fn().mockImplementation(function MockCaller() {
         return {};
     }),
@@ -153,6 +156,19 @@ describe('pterodactyl master command', () => {
         await pterodactylCommand.close();
 
         expect(order).toEqual(['first panel', 'second panel', 'database', 'database']);
+    });
+
+    it('registers its own cleanup once, when it is first used', async () => {
+        vi.resetModules();
+        mockOnShutdown.mockClear();
+        const { default: command } = await import('../../../src/commands/pterodactyl/master.js');
+        const interaction = { options: { getSubcommand: () => 'list' } } as any;
+        expect(mockOnShutdown).not.toHaveBeenCalled();
+
+        await command.execute(interaction);
+        await command.execute(interaction);
+
+        expect(mockOnShutdown).toHaveBeenCalledExactlyOnceWith('the pterodactyl command', command.close);
     });
 
     it('should have fullDesc property', () => {

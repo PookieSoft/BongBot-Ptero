@@ -48,6 +48,7 @@ Import these from `@pookiesoft/bongbot-core`. Do not duplicate them locally:
 - `buildError`, `buildUnknownError` - Standardized error response formatting
 - `EMBED_BUILDER` - Discord embed construction utilities
 - `LOGGER` - Logging service
+- `onShutdown` - Runs a cleanup function when the process receives `SIGINT` or `SIGTERM`, in any host bot
 - `openSqliteDatabase` - Opens a SQLite file, creating its folder if needed and waiting up to 5 seconds for locks. `SqliteDatabase` is its type
 - `generateCard` - GitHub info card embed generator (takes `{ repoOwner, repoName }`)
 - `validateRequiredConfig` - Config validation utility
@@ -116,9 +117,11 @@ npx vitest
 
 ### Entry Point and Bot Lifecycle
 
-`src/standalone.ts` starts the standalone bot by calling bongbot-core's `startWithFunctions` with the repo owner and name, `buildCommands`, and the extra command functions to wire up (`setupCollector`). Core handles config validation, logging, command registration, the `interactionCreate` and `clientReady` handlers, and login. On `SIGINT` or `SIGTERM`, `standalone.ts` closes the `pterodactyl` command, disconnects and exits.
+`src/standalone.ts` starts the standalone bot by calling bongbot-core's `startWithFunctions` with the repo owner and name, `buildCommands`, and the extra command functions to wire up (`setupCollector`). Core handles config validation, logging, command registration, the `interactionCreate` and `clientReady` handlers, and login. On `SIGINT` or `SIGTERM`, Core waits for registered cleanup, disconnects and exits.
 
 `src/index.ts` is the package entry for composite bots. It exports the `pterodactyl` master command.
+
+The host bot may not use bongbot-core, so it must not have to do anything on shutdown. On its first use, the command registers its own cleanup with bongbot-core's `onShutdown`. It removes the buttons from open panels, then closes the database.
 
 ### Command Structure
 
@@ -128,7 +131,7 @@ Every command exports:
 - `execute(interaction, bot)`: Main handler for slash commands
 - `fullDesc`: Object with `description` and `options` for the help command
 - `setupCollector(interaction, message)` (optional): Sets up button/select collectors
-- `close()` (optional): Releases what the command holds. The host bot calls it on shutdown, before disconnecting
+- `close()` (optional): Releases what the command holds. The command registers it with `onShutdown`. It stays exported for host bots that call it themselves
 
 Commands are registered in `src/commands/build_commands.ts`, which passes them to bongbot-core's `commandBuilder`. Add new commands to the array there.
 
