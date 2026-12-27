@@ -33,14 +33,23 @@ export default class ServerStatus {
     private caller: Caller;
     private _logger: Logger;
     private stateManager: StateManager;
+    private openPanels: Set<() => Promise<void>>;
 
     private cancelled: boolean = false;
 
-    constructor(db: Database, caller: Caller, _logger: Logger, stateManager: StateManager) {
+    /** Each open panel adds a function to openPanels that closes it and waits until its buttons are gone. */
+    constructor(
+        db: Database,
+        caller: Caller,
+        _logger: Logger,
+        stateManager: StateManager,
+        openPanels: Set<() => Promise<void>>
+    ) {
         this.db = db;
         this.caller = caller;
         this._logger = _logger;
         this.stateManager = stateManager;
+        this.openPanels = openPanels;
     }
 
     async execute(interaction: ChatInputCommandInteraction) {
@@ -137,13 +146,22 @@ export default class ServerStatus {
             }
         });
 
-        collector.on('end', () => {
-            this.stateManager.flushState();
-            message.edit({ components: [] }).catch((error) => {
-                this._logger.error(error, interaction);
+        const closed = new Promise<void>((resolve) => {
+            collector.on('end', async () => {
+                this.cancelled = true;
+                this.stateManager.flushState();
+                await message.edit({ components: [] }).catch((error) => {
+                    this._logger.error(error, interaction);
+                });
+                this.openPanels.delete(closePanel);
+                resolve();
             });
-            this.cancelled = true;
         });
+        const closePanel = () => {
+            collector.stop();
+            return closed;
+        };
+        this.openPanels.add(closePanel);
     }
 
     private findOwnServer(

@@ -8,6 +8,7 @@ import DatabasePool from '../../services/database_pool.js';
 import { StateManager } from './shared/state_manager.js';
 import { Caller, LOGGER } from '@pookiesoft/bongbot-core';
 
+const openPanels = new Set<() => Promise<void>>();
 const stateManagers = new WeakMap<ChatInputCommandInteraction, StateManager>();
 
 function stateManagerFor(interaction: ChatInputCommandInteraction): StateManager {
@@ -86,9 +87,13 @@ export default {
             case 'list':
                 return await new ListServers(db).execute(interaction);
             case 'manage':
-                return await new ServerStatus(db, caller, LOGGER.default, stateManagerFor(interaction)).execute(
-                    interaction
-                );
+                return await new ServerStatus(
+                    db,
+                    caller,
+                    LOGGER.default,
+                    stateManagerFor(interaction),
+                    openPanels
+                ).execute(interaction);
             case 'update':
                 return await new UpdateServer(db, caller).execute(interaction);
             case 'remove':
@@ -106,7 +111,8 @@ export default {
             DatabasePool.getInstance().getConnection(),
             new Caller(),
             LOGGER.default,
-            stateManagerFor(interaction)
+            stateManagerFor(interaction),
+            openPanels
         ).setupCollector(interaction, message);
     },
 

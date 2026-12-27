@@ -110,6 +110,7 @@ const { Caller } = await import('@pookiesoft/bongbot-core');
 const caller = new Caller();
 let serverStatusExecute: ServerStatus['execute'];
 let setupCollector: ServerStatus['setupCollector'];
+let openPanels: Set<() => Promise<void>>;
 
 // MSW 3 resolves requests on real macrotasks, so one timer advance can finish before a
 // request does. Keep advancing, giving real I/O a turn each time, until the action settles.
@@ -190,8 +191,9 @@ describe('server_status command', () => {
     beforeEach(() => {
         vi.clearAllMocks();
 
+        openPanels = new Set();
         // One manager per test, so no test inherits another's servers.
-        const instance = new ServerStatus(mockDb as any, caller as any, mockLogger, new StateManager());
+        const instance = new ServerStatus(mockDb as any, caller as any, mockLogger, new StateManager(), openPanels);
         serverStatusExecute = instance.execute.bind(instance);
         setupCollector = instance.setupCollector.bind(instance);
 
@@ -1214,6 +1216,24 @@ describe('server_status command', () => {
             expect(mockMessage.edit).toHaveBeenCalledWith({
                 components: [],
             });
+        });
+
+        it('lets a shutdown close the panel and wait until its buttons are gone', async () => {
+            await openPanel(mockMessage);
+            mockMessage.createMessageComponentCollector().stop = vi.fn(() => collectorCallbacks['end']());
+            let finishEdit = () => {};
+            mockMessage.edit.mockReturnValue(new Promise<void>((resolve) => (finishEdit = resolve)));
+            const closed = vi.fn();
+            expect(openPanels.size).toBe(1);
+
+            const closing = [...openPanels][0]().then(closed);
+            await new Promise((resolve) => setImmediate(resolve));
+
+            expect(mockMessage.edit).toHaveBeenCalledWith({ components: [] });
+            expect(closed).not.toHaveBeenCalled();
+            finishEdit();
+            await closing;
+            expect(openPanels.size).toBe(0);
         });
 
         it('does not redraw the panel if it closes during a status read', async () => {
