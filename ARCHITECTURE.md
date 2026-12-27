@@ -49,6 +49,9 @@ BongBot-Ptero is a Discord.js-based bot built with TypeScript that provides Pter
     - `fetchServers()`: Retrieve all servers from a Pterodactyl panel
     - `fetchServerResources()`: Get resource usage data for a server, or the reason it could not be read
     - `sendServerCommand()`: Execute power commands (start/stop/restart)
+    - `fetchPermissions()`: List what the user may do on a server
+
+- **ServerSocket** (`server_socket.ts`): Reads a server's state and resource usage over Pterodactyl's websocket
 
 - **UI Component Builders** (serverStatusEmbed.ts, serverControlComponents.ts):
     - Pure functions that construct Discord embeds and interactive components
@@ -242,7 +245,7 @@ Pterodactyl 1.12.0 allows 128 client API requests a minute by default. The limit
 - **Limited commands**: the panel did not run the command, so it is safe to send again. The bot waits and sends it once more if the wait is 15 seconds or less. Otherwise it reports the server as failed and says how long to wait. If every command was limited, it shows its last readings instead of refreshing, which would send more requests.
 - **Not a full guarantee**: opening the panel, the baseline and the commands also count, so a bulk action on many servers can still reach the limit.
 
-Following the panel's websocket would remove the need to poll. That is a larger change, tracked in #114.
+These rules now cover servers whose websocket is unavailable. Section 6.6 describes how the others are followed.
 
 ### 6.4 Decrypting API Keys Only When Needed (#71)
 
@@ -273,6 +276,24 @@ The host bot owns shutdown. A host is the program that starts the bot: `standalo
 - **No time limit**: `close()` waits for Discord to accept the message edits. Docker ends the process after 10 seconds by default if that takes too long.
 
 BongBot and BongBot-AI already close the chat command this way. The alternative was for bongbot-core to handle shutdown for every bot, but bots with their own handlers would need changing too. [BongBot-Core #142](https://github.com/PookieSoft/BongBot-Core/issues/142) keeps that option open.
+
+### 6.6 Following Servers Over Websockets (#114)
+
+After a start, stop or restart, the bot opens one websocket for each commanded server and shows what it reports. The panel's own web page works the same way. Sockets stay open only for the action: they close when it completes, after 60 seconds, or when the panel closes.
+
+- **Fallback**: the bot polls, as in 6.3, any server whose websocket is not reporting. That covers the time before it connects, a refused or failed connection, and a socket that drops. No setting or separate mode is needed.
+- **Known gap**: a socket that has reported and then goes silent without closing is not polled. The panel keeps its last reading until the 60 seconds end.
+- **Late polls**: the panel repeats a polled reading for up to 20 seconds. If a websocket starts reporting while a poll is under way, the bot ignores the poll's answer.
+- **Limited polls**: a 429 pauses polling only. Websocket updates still appear.
+- **Discord edits**: the bot checks for changes every 0.5 seconds and shows them in one edit, however many servers changed.
+- **Requests**: each socket needs a token from the panel, requested five at a time. Pterodactyl 1.12.0 allows five tokens a minute for each server, shared by all of its users. Going over that means polling.
+- **Origin**: a server's node accepts connections only from its panel's address, so the bot sends the registered panel URL as `Origin`. If that differs from the address set in Wings, the node refuses and the bot polls.
+
+**Where the client lives.** `Caller.openWebSocket` in bongbot-core opens the connection, so all outgoing connections are checked in one place. This repo handles only Pterodactyl's messages.
+
+**Which hosts are trusted.** The panel chooses the socket's address, usually a different host. The panel must pass the `PTERODACTYL_ALLOWED_HOSTS` check, but its nodes do not need to be listed. The socket must use `wss` and a public address. This needs no extra configuration. The risk is that a compromised panel could make the bot connect to any public host. Nodes without TLS or on private addresses are polled.
+
+**Permissions.** Registering a panel checks every server the user does not own for `websocket.connect` and the three `control` permissions that the buttons use. Missing ones are listed in the reply, and the panel is registered anyway because the rest still works. A server that cannot be checked is left out. Permissions changed later are not checked again.
 
 ---
 
