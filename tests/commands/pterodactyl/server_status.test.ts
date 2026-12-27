@@ -156,6 +156,7 @@ function serveObservations(observations: { state: string | null; uptime?: number
 // Serves several servers, choosing each state from the server's name and how many times it has been read.
 function serveServers(names: string[], stateOf: (name: string, read: number) => string) {
     const reads: { name: string; at: number }[] = [];
+    vi.spyOn(caller, 'post').mockResolvedValue(null);
     vi.spyOn(caller, 'get').mockImplementation(async (_url, path) => {
         if (path === '/api/client') {
             return { data: names.map((name) => ({ attributes: { identifier: name, name, description: '' } })) };
@@ -634,9 +635,7 @@ describe('server_status command', () => {
             await openPanel(mockMessage);
             const component = actionInteraction('restart');
 
-            const action = collectorCallbacks['collect'](component);
-            await vi.advanceTimersByTimeAsync(61000);
-            await action;
+            await finishAction(collectorCallbacks['collect'](component));
 
             expect(renderedStates(component).at(-1)?.description).toContain('Stopped watching after 60 seconds');
             expect(vi.getTimerCount()).toBe(0);
@@ -1737,13 +1736,7 @@ describe('server_status command', () => {
                 editReply: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             };
 
-            const collectPromise = localCallbacks['collect'](mockButtonInteraction);
-
-            for (let i = 0; i < 125; i++) {
-                await vi.advanceTimersByTimeAsync(500);
-            }
-
-            await collectPromise;
+            await finishAction(localCallbacks['collect'](mockButtonInteraction));
 
             expect(mockButtonInteraction.editReply).toHaveBeenCalled();
         });
