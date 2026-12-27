@@ -1216,6 +1216,21 @@ describe('server_status command', () => {
             });
         });
 
+        it('does not redraw the panel if it closes during a status read', async () => {
+            serveServers(['busy'], (_name, read) => {
+                if (read === 3) collectorCallbacks['end']();
+                return 'running';
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(mockMessage.edit).toHaveBeenCalledWith({ components: [] });
+            const redraws = component.editReply.mock.calls.filter(([options]) => options.embeds);
+            expect(redraws).toHaveLength(0);
+        });
+
         it('should handle message.edit rejection on collector end', async () => {
             const loggerSpy = vi.spyOn(mockLogger, 'error').mockImplementation(() => {});
             const editError = new Error('Failed to edit');

@@ -236,6 +236,7 @@ export default class ServerStatus {
             const unfinished = this.stateManager.unfinishedServers();
             if (unfinished.length > 0 && Date.now() < deadline) {
                 waitMs = await this.readServer(dbServer, unfinished[turn++ % unfinished.length]);
+                if (this.cancelled) return;
             }
 
             const progress = this.stateManager.progress();
