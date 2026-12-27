@@ -26,7 +26,7 @@
 ### 1.4 Deployment & CI/CD
 
 - **Automated semantic versioning**: PR labels (`major`/`minor`/`patch`) or commit keywords drive version bumps.
-- **Multi-stage distroless Dockerfile**: Builder stage compiles; release stage uses `gcr.io/distroless/nodejs24-debian12`, minimising attack surface.
+- **Multi-stage distroless Dockerfile**: Builder stage compiles; release stage uses `gcr.io/distroless/cc-debian13`, minimising attack surface.
 - **Test gate before deploy**: Production workflow runs the full test suite with coverage before any Docker build.
 - **Systemd service templates**: `daemons/` includes production and develop daemon unit files with restart-on-failure.
 - **Weekly vulnerability scanning**: Trivy scans the Docker image weekly and opens a PR automatically if new CVEs are found.
