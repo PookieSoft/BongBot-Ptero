@@ -132,6 +132,16 @@ describe('pterodactyl master command', () => {
         expect(mockSetupCollector).toHaveBeenCalledWith(mockInteraction, mockMessage, expect.any(Set));
     });
 
+    it('sets up no collector for commands other than manage', async () => {
+        const list = { options: { getSubcommand: () => 'list' } } as any;
+        mockSetupCollector.mockClear();
+
+        await pterodactylCommand.execute(list);
+        await pterodactylCommand.setupCollector(list, {} as any);
+
+        expect(mockSetupCollector).not.toHaveBeenCalled();
+    });
+
     it('gives a panel one state manager across execute and setupCollector', async () => {
         usedStateManagers.length = 0;
         const panel = {

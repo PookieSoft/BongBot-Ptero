@@ -9,22 +9,8 @@ import { StateManager } from './shared/state_manager.js';
 import { Caller, LOGGER } from '@pookiesoft/bongbot-core';
 
 const openPanels = new Set<() => Promise<void>>();
-const stateManagers = new WeakMap<ChatInputCommandInteraction, StateManager>();
-
-function stateManagerFor(interaction: ChatInputCommandInteraction): StateManager {
-    const existing = stateManagers.get(interaction);
-    if (existing) {
-        return existing;
-    }
-    const manager = new StateManager();
-    stateManagers.set(interaction, manager);
-    return manager;
-}
-
-function serverStatusFor(interaction: ChatInputCommandInteraction): ServerStatus {
-    const db = DatabasePool.getInstance().getConnection();
-    return new ServerStatus(db, new Caller(), LOGGER.default, stateManagerFor(interaction));
-}
+/** A panel is drawn by execute and then given its collector by setupCollector. */
+const panels = new WeakMap<ChatInputCommandInteraction, ServerStatus>();
 
 export default {
     msgFlag: MessageFlags.Ephemeral,
@@ -91,8 +77,11 @@ export default {
                 return await new RegisterServer(db, caller).execute(interaction);
             case 'list':
                 return await new ListServers(db).execute(interaction);
-            case 'manage':
-                return await serverStatusFor(interaction).execute(interaction);
+            case 'manage': {
+                const panel = new ServerStatus(db, caller, LOGGER.default, new StateManager());
+                panels.set(interaction, panel);
+                return await panel.execute(interaction);
+            }
             case 'update':
                 return await new UpdateServer(db, caller).execute(interaction);
             case 'remove':
@@ -106,7 +95,7 @@ export default {
     },
 
     setupCollector: (interaction: ChatInputCommandInteraction, message: Message) => {
-        return serverStatusFor(interaction).setupCollector(interaction, message, openPanels);
+        return panels.get(interaction)?.setupCollector(interaction, message, openPanels);
     },
 
     /** The host bot calls this on shutdown. Waits until the buttons are gone from every open panel. */

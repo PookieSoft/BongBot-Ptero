@@ -214,7 +214,6 @@ describe('server_status command', () => {
             },
             options: {
                 getString: vi.fn((_key: string) => null),
-                getSubcommand: vi.fn(() => 'manage'),
             },
         };
 
@@ -1749,30 +1748,6 @@ describe('server_status command', () => {
 
             expect(loggerSpy).toHaveBeenCalledWith(expect.any(Error));
             loggerSpy.mockRestore();
-        });
-
-        it('should return early from setupCollector if subcommand is not manage', () => {
-            const nonManageInteraction = {
-                ...mockInteraction,
-                options: {
-                    getString: vi.fn((_key: string) => null),
-                    getSubcommand: vi.fn(() => 'list'),
-                },
-            };
-
-            const localCallbacks: any = {};
-            const testMockMessage = {
-                createMessageComponentCollector: vi.fn().mockReturnValue({
-                    on: vi.fn((event: string, callback: any) => {
-                        localCallbacks[event] = callback;
-                    }),
-                }),
-                components: [],
-            } as unknown as Message;
-
-            setupCollector(nonManageInteraction, testMockMessage);
-
-            expect(testMockMessage.createMessageComponentCollector).not.toHaveBeenCalled();
         });
 
         it('should handle followUp error in catch block silently', async () => {
