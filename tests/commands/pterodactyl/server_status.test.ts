@@ -176,20 +176,17 @@ function serveServers(names: string[], stateOf: (name: string, read: number) => 
 
 // Call after serveServers. Every server gets a socket, which follow can use to send stats.
 function serveSockets(follow: (name: string, sendState: (state: string) => void, socket: FakeSocket) => void) {
-    const signals: (AbortSignal | undefined)[] = [];
     const get = vi.mocked(caller.get).getMockImplementation()!;
     vi.mocked(caller.get).mockImplementation(async (...args) => {
         const [name, resource] = args[1]!.split('/').slice(4);
         return resource === 'websocket' ? { data: { token: 'token', socket: name } } : get(...args);
     });
-    vi.spyOn(caller, 'openWebSocket').mockImplementation(async (name, _headers, signal) => {
+    vi.spyOn(caller, 'openWebSocket').mockImplementation(async (name) => {
         const socket = new FakeSocket();
         const usage = { memory_bytes: 0, cpu_absolute: 0, disk_bytes: 0, uptime: 1000 };
-        signals.push(signal);
         follow(name, (state) => socket.receiveStats({ ...usage, state }), socket);
         return socket as unknown as WebSocket;
     });
-    return signals;
 }
 
 describe('server_status command', () => {
@@ -866,13 +863,14 @@ describe('server_status command', () => {
             ['the panel closes', () => collectorCallbacks['end']()],
         ])('closes its websockets when %s', async (_label, finish) => {
             serveServers(['busy'], () => 'running');
-            const signals = serveSockets((_name, sendState) => setTimeout(() => finish(sendState), 1000));
+            serveSockets((_name, sendState) => setTimeout(() => finish(sendState), 1000));
             await openPanel(mockMessage);
             const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
 
             await finishAction(collectorCallbacks['collect'](component));
 
-            expect(signals.map((signal) => signal!.aborted)).toEqual([true]);
+            const aborted = vi.mocked(caller.openWebSocket).mock.calls.map(([, , signal]) => signal!.aborted);
+            expect(aborted).toEqual([true]);
         });
 
         it('waits as long as the panel asks before reading again', async () => {

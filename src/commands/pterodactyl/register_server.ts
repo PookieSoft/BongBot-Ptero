@@ -31,14 +31,11 @@ export default class RegisterServer {
                 serverUrl = serverUrl.slice(0, -1);
             }
 
-            let servers: PterodactylServer[];
-            try {
-                servers = await fetchServers(this.caller, serverUrl, apiKey);
-            } catch (error) {
+            const servers = await fetchServers(this.caller, serverUrl, apiKey).catch(() => {
                 throw new Error(
                     'Failed to connect to the Pterodactyl panel. Please check the URL and API key are valid.'
                 );
-            }
+            });
 
             this.db.addServer({ userId, serverName, serverUrl, apiKey });
 
@@ -61,11 +58,9 @@ export default class RegisterServer {
         const shared = servers.filter(({ attributes }) => !attributes.server_owner);
         const lines = await mapInBatches(shared, async ({ attributes: { identifier, name } }) => {
             const granted = await fetchPermissions(this.caller, identifier, serverUrl, apiKey).catch(() => ['*']);
-            if (granted.includes('*')) return '';
             const missing = NEEDED_PERMISSIONS.filter((permission) => !granted.includes(permission));
-            return missing.length > 0
-                ? `\n• ${name}: ${missing.map((permission) => `\`${permission}\``).join(', ')}`
-                : '';
+            if (granted.includes('*') || missing.length === 0) return '';
+            return `\n• ${name}: ${missing.map((permission) => `\`${permission}\``).join(', ')}`;
         });
         const list = lines.join('');
         return list && `\n\n${PERMISSION_WARNING}${list}`;

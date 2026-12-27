@@ -267,7 +267,6 @@ export default class ServerStatus {
     ): Promise<void> {
         const deadline = Date.now() + ACTION_TIMEOUT_MS;
         const servers = this.stateManager.targets(context.identifier);
-        const { followed } = context;
         let turn = 0;
         let nextPollAt = 0;
         let lastStates: string[] = [];
@@ -276,9 +275,9 @@ export default class ServerStatus {
         while (!this.cancelled) {
             const unfollowed = this.stateManager
                 .unfinishedServers()
-                .filter(({ attributes }) => !followed.has(attributes.identifier));
+                .filter(({ attributes }) => !context.followed.has(attributes.identifier));
             if (unfollowed.length > 0 && Date.now() >= nextPollAt && Date.now() < deadline) {
-                nextPollAt = await this.readServer(dbServer, unfollowed[turn++ % unfollowed.length], followed);
+                nextPollAt = await this.readServer(dbServer, unfollowed[turn++ % unfollowed.length], context.followed);
             }
 
             const progress = this.stateManager.progress();
