@@ -13,7 +13,7 @@ export async function fetchServers(caller: Caller, serverUrl: string, apiKey: st
     return json.data;
 }
 
-/** Returns `*` alone for a user with full access. */
+/** Includes `*` when the user owns the server or is an administrator. */
 export async function fetchPermissions(
     caller: Caller,
     identifier: string,
