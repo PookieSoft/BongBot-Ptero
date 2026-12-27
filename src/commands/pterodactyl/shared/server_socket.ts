@@ -16,13 +16,23 @@ export async function openServerSocket(
     // The server's node refuses connections that do not come from its panel's address
     const socket = await caller.openWebSocket(data.socket, { Origin: new URL(serverUrl).origin }, signal);
 
+    const send = (event: string, ...args: string[]) => socket.send(JSON.stringify({ event, args }));
+
     socket.addEventListener('message', (message) => {
-        const { event, args } = JSON.parse(message.data);
-        if (event === 'stats') {
-            const { state, ...resources } = JSON.parse(args[0]);
-            onReading({ attributes: { current_state: state, resources } });
+        try {
+            const { event, args } = JSON.parse(message.data);
+            if (event === 'jwt error') socket.close();
+            // A status event has only the state, but the stats have everything the panel shows
+            if (event === 'status') send('send stats');
+            if (event === 'stats') {
+                const { state, ...resources } = JSON.parse(args[0]);
+                onReading({ attributes: { current_state: state, resources } });
+            }
+        } catch {
+            // An error thrown here would stop the whole bot
+            socket.close();
         }
     });
-    socket.send(JSON.stringify({ event: 'auth', args: [data.token] }));
+    send('auth', data.token);
     return socket;
 }

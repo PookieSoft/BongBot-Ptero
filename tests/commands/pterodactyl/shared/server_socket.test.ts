@@ -59,6 +59,23 @@ describe('openServerSocket', () => {
         expect(onReading.mock.calls).toEqual([[{ attributes: { current_state: 'running', resources } }]]);
     });
 
+    it('should ask for stats when the state changes', () => {
+        socket.send.mockClear();
+
+        socket.receive(JSON.stringify({ event: 'status', args: ['stopping'] }));
+
+        expect(socket.send.mock.calls).toEqual([['{"event":"send stats","args":[]}']]);
+    });
+
+    it.each([
+        ['the token is refused', JSON.stringify({ event: 'jwt error', args: ['jwt: missing connect permission'] })],
+        ['a message cannot be read', 'not json'],
+    ])('should close the socket when %s', (_label, message) => {
+        socket.receive(message);
+
+        expect(socket.close).toHaveBeenCalled();
+    });
+
     it('should ignore events it has no use for', () => {
         socket.receive(JSON.stringify({ event: 'console output', args: ['Server started'] }));
 
