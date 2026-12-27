@@ -100,17 +100,6 @@ private pollUntilStateChange(...): Promise<void> {
 
 ## 2. Performance Bottlenecks
 
-### 2.2 Synchronous Crypto Operations on Every DB Read
-
-**Location**: `database.ts`
-**Severity**: MEDIUM
-
-Every call to `getServersByUserId()` or `getServerById()` synchronously decrypts all returned API keys. AES-256-GCM is CPU-bound and blocks the event loop, causing noticeable latency when a user has many registered servers.
-
-**Fix:** Defer decryption until the API key is actually passed to an HTTP call, rather than on every query result.
-
----
-
 ### 2.3 Inefficient Message Filtering on Bot Restart
 
 **Location**: `index.ts`
@@ -190,9 +179,6 @@ message.createMessageComponentCollector({ time: 600000, idle: 300000 });
 | Empty `.catch(() => {})` in setupCollector              | MEDIUM   | Error Handling   |
 | `pollUntilStateChange` returns before interval resolves | HIGH     | Logic Error      |
 | O(n) server lookup by name                              | MEDIUM   | Performance      |
-| Synchronous crypto blocking event loop                  | MEDIUM   | Event Loop       |
-| All API errors collapse to `null`                       | MEDIUM   | Type Safety      |
 | No graceful shutdown handler                            | MEDIUM   | Resource Cleanup |
 | No idle timeout on collector                            | MEDIUM   | Resource Cleanup |
-| Unvalidated component interaction parsing               | LOW      | Type Safety      |
 | Unsafe `PromiseFulfilledResult` cast                    | LOW      | Type Safety      |

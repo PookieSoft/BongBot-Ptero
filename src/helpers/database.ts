@@ -128,15 +128,12 @@ export default class Database {
         return server;
     }
 
-    // TODO: [BUGS 2.2] Decrypts all API keys eagerly on every query — consider deferring decryption until the key is needed
-    getServersByUserId(userId: string): StoredPterodactylServer[] {
-        const stmt = this.db.prepare('SELECT * FROM pterodactyl_servers WHERE userId = ?');
-        let servers = stmt.all(userId) as unknown as StoredPterodactylServer[];
-        servers = servers.map((server) => {
-            server.apiKey = this.decryptApiKey(server.apiKey);
-            return server;
-        });
-        return servers;
+    /** Leaves out the API keys, so one that cannot be decrypted does not hide the user's other servers. */
+    getServersByUserId(userId: string): Omit<StoredPterodactylServer, 'apiKey'>[] {
+        const stmt = this.db.prepare(
+            'SELECT id, userId, serverName, serverUrl FROM pterodactyl_servers WHERE userId = ?'
+        );
+        return stmt.all(userId) as unknown as Omit<StoredPterodactylServer, 'apiKey'>[];
     }
 
     close(): void {

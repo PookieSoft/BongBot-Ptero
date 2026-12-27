@@ -244,6 +244,23 @@ Pterodactyl 1.12.0 allows 128 client API requests a minute by default. The limit
 
 Following the panel's websocket would remove the need to poll. That is a larger change, tracked in #114.
 
+### 6.4 Decrypting API Keys Only When Needed (#71)
+
+`getServersByUserId` returns a user's registrations without their API keys. `getServerById` and `getServerByName` return one registration with its key decrypted. Listing servers decrypts nothing, and opening the manage panel decrypts only the chosen server's key.
+
+The reason is reliability. A key that cannot be decrypted used to break the list and manage commands for all of the user's servers. Now it affects only the server it belongs to.
+
+Speed was not a real problem. Median time for the database reads, on a development Mac:
+
+| Registered servers | All keys decrypted | List  | Open the manage panel |
+| ------------------ | ------------------ | ----- | --------------------- |
+| 1                  | 11 µs              | 8 µs  | 17 µs                 |
+| 5                  | 20 µs              | 9 µs  | 18 µs                 |
+| 25                 | 59 µs              | 13 µs | 22 µs                 |
+| 100                | 204 µs             | 28 µs | 37 µs                 |
+
+Each key takes about 2 µs to decrypt, so caching keys or decrypting them asynchronously is not worth the extra code.
+
 ---
 
 ## 7. Summary
