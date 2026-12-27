@@ -20,10 +20,13 @@ const mockGetConnection = vi.fn().mockReturnValue({
     close: vi.fn(),
 });
 
+const mockCloseAll = vi.fn();
+
 vi.mock('../../../src/services/database_pool.js', () => ({
     default: {
         getInstance: vi.fn().mockReturnValue({
             getConnection: mockGetConnection,
+            closeAll: mockCloseAll,
         }),
     },
 }));
@@ -36,6 +39,7 @@ const mockUpdateExecute = vi.fn<() => Promise<any>>();
 const mockRemoveExecute = vi.fn<() => Promise<any>>();
 const mockSetupCollector = vi.fn<() => Promise<any>>();
 const constructedWith: unknown[] = [];
+let openPanels: Set<() => Promise<void>>;
 
 vi.mock('../../../src/commands/pterodactyl/register_server.js', () => ({
     default: class MockRegisterServer {
@@ -51,8 +55,9 @@ vi.mock('../../../src/commands/pterodactyl/list_servers.js', () => ({
 
 vi.mock('../../../src/commands/pterodactyl/server_status.js', () => ({
     default: class MockServerStatus {
-        constructor(_db: unknown, _caller: unknown, _logger: unknown, stateManager: unknown) {
+        constructor(_db: unknown, _caller: unknown, _logger: unknown, stateManager: unknown, panels: any) {
             constructedWith.push(stateManager);
+            openPanels = panels;
         }
         execute = mockServerStatusExecute;
         setupCollector = mockSetupCollector;
@@ -139,6 +144,25 @@ describe('pterodactyl master command', () => {
         await pterodactylCommand.execute(otherPanel);
 
         expect(constructedWith[2]).not.toBe(constructedWith[0]);
+    });
+
+    it('closes every open panel before the database, and can be closed again', async () => {
+        const order: string[] = [];
+        mockCloseAll.mockImplementation(() => order.push('database'));
+        await pterodactylCommand.execute({ options: { getSubcommand: () => 'manage' } } as any);
+        for (const name of ['first panel', 'second panel']) {
+            const closePanel = async () => {
+                await new Promise((resolve) => setImmediate(resolve));
+                openPanels.delete(closePanel);
+                order.push(name);
+            };
+            openPanels.add(closePanel);
+        }
+
+        await pterodactylCommand.close();
+        await pterodactylCommand.close();
+
+        expect(order).toEqual(['first panel', 'second panel', 'database', 'database']);
     });
 
     it('should have fullDesc property', () => {
