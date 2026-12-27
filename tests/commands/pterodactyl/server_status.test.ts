@@ -1030,6 +1030,21 @@ describe('server_status command', () => {
             });
         });
 
+        it.each([
+            ['start', 'server-123', '▶️ Starting server...'],
+            ['restart', 'server-123', '🔄 Restarting server...'],
+            ['stop', 'server-123', '⏹️ Stopping server...'],
+            ['stop', 'all', '⏹️ Stopping all servers...'],
+        ])('says on the panel that a %s of %s is in progress', async (action, identifier, text) => {
+            serveObservations([{ state: 'starting' }]);
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction(action), customId: `server_control:1:${identifier}:${action}` };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(renderedStates(component)[0].description).toBe(`${text} Status will update automatically.`);
+        });
+
         it('should handle button interaction with stop action', async () => {
             serveObservations([{ state: 'running' }, { state: 'running' }, { state: 'offline' }]);
             await openPanel(mockMessage);
