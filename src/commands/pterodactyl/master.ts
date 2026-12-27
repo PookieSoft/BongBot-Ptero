@@ -21,6 +21,11 @@ function stateManagerFor(interaction: ChatInputCommandInteraction): StateManager
     return manager;
 }
 
+function serverStatusFor(interaction: ChatInputCommandInteraction): ServerStatus {
+    const db = DatabasePool.getInstance().getConnection();
+    return new ServerStatus(db, new Caller(), LOGGER.default, stateManagerFor(interaction), openPanels);
+}
+
 export default {
     msgFlag: MessageFlags.Ephemeral,
     data: new SlashCommandBuilder()
@@ -87,13 +92,7 @@ export default {
             case 'list':
                 return await new ListServers(db).execute(interaction);
             case 'manage':
-                return await new ServerStatus(
-                    db,
-                    caller,
-                    LOGGER.default,
-                    stateManagerFor(interaction),
-                    openPanels
-                ).execute(interaction);
+                return await serverStatusFor(interaction).execute(interaction);
             case 'update':
                 return await new UpdateServer(db, caller).execute(interaction);
             case 'remove':
@@ -107,13 +106,7 @@ export default {
     },
 
     setupCollector: (interaction: ChatInputCommandInteraction, message: Message) => {
-        return new ServerStatus(
-            DatabasePool.getInstance().getConnection(),
-            new Caller(),
-            LOGGER.default,
-            stateManagerFor(interaction),
-            openPanels
-        ).setupCollector(interaction, message);
+        return serverStatusFor(interaction).setupCollector(interaction, message);
     },
 
     fullDesc: {
