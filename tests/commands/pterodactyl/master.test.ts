@@ -1,5 +1,4 @@
 import { vi } from 'vitest';
-import { ChatInputCommandInteraction, Message } from 'discord.js';
 
 // Mock @pookiesoft/bongbot-core
 vi.mock('@pookiesoft/bongbot-core', () => ({
@@ -38,7 +37,6 @@ const mockServerStatusExecute = vi.fn<(...args: any[]) => Promise<any>>();
 const mockUpdateExecute = vi.fn<() => Promise<any>>();
 const mockRemoveExecute = vi.fn<() => Promise<any>>();
 const mockSetupCollector = vi.fn<(...args: any[]) => Promise<any>>();
-const usedStateManagers: unknown[] = [];
 
 vi.mock('../../../src/commands/pterodactyl/register_server.js', () => ({
     default: class MockRegisterServer {
@@ -58,16 +56,10 @@ vi.mock('../../../src/commands/pterodactyl/server_status.js', () => ({
             _db: unknown,
             _caller: unknown,
             _logger: unknown,
-            private stateManager: unknown
+            public stateManager: unknown
         ) {}
-        execute(interaction: unknown) {
-            usedStateManagers.push(this.stateManager);
-            return mockServerStatusExecute(interaction);
-        }
-        setupCollector(...args: unknown[]) {
-            usedStateManagers.push(this.stateManager);
-            return mockSetupCollector(...args);
-        }
+        execute = mockServerStatusExecute;
+        setupCollector = mockSetupCollector;
     },
 }));
 
@@ -114,24 +106,6 @@ describe('pterodactyl master command', () => {
         expect(typeof pterodactylCommand.setupCollector).toBe('function');
     });
 
-    it('should call setupCollector and delegate to ServerStatus', async () => {
-        const mockInteraction = {
-            options: {
-                getSubcommand: vi.fn(() => 'manage'),
-            },
-        } as unknown as ChatInputCommandInteraction;
-        const mockMessage = {
-            createMessageComponentCollector: vi.fn().mockReturnValue({
-                on: vi.fn(),
-            }),
-        } as unknown as Message;
-
-        await pterodactylCommand.execute(mockInteraction);
-        pterodactylCommand.setupCollector(mockInteraction, mockMessage);
-
-        expect(mockSetupCollector).toHaveBeenCalledWith(mockInteraction, mockMessage, expect.any(Set));
-    });
-
     it('sets up no collector for commands other than manage', async () => {
         const list = { options: { getSubcommand: () => 'list' } } as any;
         mockSetupCollector.mockClear();
@@ -143,25 +117,20 @@ describe('pterodactyl master command', () => {
     });
 
     it('gives a panel one state manager across execute and setupCollector', async () => {
-        usedStateManagers.length = 0;
-        const panel = {
-            options: { getSubcommand: vi.fn(() => 'manage') },
-        } as unknown as ChatInputCommandInteraction;
-        const mockMessage = {
-            createMessageComponentCollector: vi.fn().mockReturnValue({ on: vi.fn() }),
-        } as unknown as Message;
+        const panel = { options: { getSubcommand: () => 'manage' } } as any;
+        const otherPanel = { options: { getSubcommand: () => 'manage' } } as any;
+        const message = {} as any;
+        mockServerStatusExecute.mockClear();
 
         await pterodactylCommand.execute(panel);
-        pterodactylCommand.setupCollector(panel, mockMessage);
-
-        expect(usedStateManagers[0]).toBe(usedStateManagers[1]);
-
-        const otherPanel = {
-            options: { getSubcommand: vi.fn(() => 'manage') },
-        } as unknown as ChatInputCommandInteraction;
         await pterodactylCommand.execute(otherPanel);
+        await pterodactylCommand.setupCollector(panel, message);
 
-        expect(usedStateManagers[2]).not.toBe(usedStateManagers[0]);
+        expect(mockSetupCollector).toHaveBeenCalledWith(panel, message, expect.any(Set));
+        const [first, second] = mockServerStatusExecute.mock.contexts as any[];
+        const collecting = mockSetupCollector.mock.contexts.at(-1) as any;
+        expect(collecting.stateManager).toBe(first.stateManager);
+        expect(second.stateManager).not.toBe(first.stateManager);
     });
 
     it('closes every open panel before the database, and can be closed again', async () => {
