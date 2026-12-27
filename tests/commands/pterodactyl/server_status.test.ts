@@ -109,7 +109,8 @@ const { Caller } = await import('@pookiesoft/bongbot-core');
 // Create instance with mock dependencies
 const caller = new Caller();
 let serverStatusExecute: ServerStatus['execute'];
-let setupCollector: ServerStatus['setupCollector'];
+let setupCollector: (interaction: any, message: any) => Promise<void>;
+let openPanels: Set<() => Promise<void>>;
 
 // MSW 3 resolves requests on real macrotasks, so one timer advance can finish before a
 // request does. Keep advancing, giving real I/O a turn each time, until the action settles.
@@ -190,10 +191,11 @@ describe('server_status command', () => {
     beforeEach(() => {
         vi.clearAllMocks();
 
+        openPanels = new Set();
         // One manager per test, so no test inherits another's servers.
         const instance = new ServerStatus(mockDb as any, caller as any, mockLogger, new StateManager());
         serverStatusExecute = instance.execute.bind(instance);
-        setupCollector = instance.setupCollector.bind(instance);
+        setupCollector = (interaction, message) => instance.setupCollector(interaction, message, openPanels);
 
         vi.spyOn(console, 'error').mockImplementation(() => {});
         vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -205,6 +207,7 @@ describe('server_status command', () => {
 
         mockInteraction = {
             ...baseInteraction,
+            editReply: vi.fn<() => Promise<any>>().mockResolvedValue(undefined),
             user: {
                 ...baseInteraction.user,
                 id: 'test-user-123',
@@ -479,7 +482,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             };
         });
 
@@ -1211,15 +1213,66 @@ describe('server_status command', () => {
 
             collectorCallbacks['end']();
 
-            expect(mockMessage.edit).toHaveBeenCalledWith({
-                components: [],
-            });
+            expect(mockInteraction.editReply).toHaveBeenCalledWith({ message: mockMessage, components: [] });
         });
 
-        it('should handle message.edit rejection on collector end', async () => {
+        it('lets a shutdown close the panel and wait until its buttons are gone', async () => {
+            await openPanel(mockMessage);
+            let finishEdit = () => {};
+            mockInteraction.editReply.mockReturnValue(new Promise<void>((resolve) => (finishEdit = resolve)));
+            const closed = vi.fn();
+
+            const closing = [...openPanels][0]().then(closed);
+            await new Promise((resolve) => setImmediate(resolve));
+
+            expect(mockInteraction.editReply).toHaveBeenCalledWith({ message: mockMessage, components: [] });
+            expect(closed).not.toHaveBeenCalled();
+            finishEdit();
+            await closing;
+            expect(openPanels.size).toBe(0);
+        });
+
+        it('does not redraw the panel if it closes during a status read', async () => {
+            serveServers(['busy'], (_name, read) => {
+                if (read === 3) collectorCallbacks['end']();
+                return 'running';
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(mockInteraction.editReply).toHaveBeenCalledWith({ message: mockMessage, components: [] });
+            const redraws = component.editReply.mock.calls.filter(([options]) => options.embeds);
+            expect(redraws).toHaveLength(0);
+        });
+
+        it.each([
+            ['is refreshed after a failed command', 500, undefined],
+            ['reports a limited command', 429, 40],
+        ])('does not redraw the panel if it closes while it %s', async (_label, status, retryAfter) => {
+            const reads = serveServers(['busy'], () => {
+                if (status === 500 && reads.length === 3) collectorCallbacks['end']();
+                return 'running';
+            });
+            vi.spyOn(caller, 'post').mockRejectedValue(new MockHttpError(status, 'Refused', retryAfter));
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+            component.followUp.mockImplementation(async ({ content }: any) => {
+                if (status === 429 && content.includes('Failed')) collectorCallbacks['end']();
+            });
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(mockInteraction.editReply).toHaveBeenCalledWith({ message: mockMessage, components: [] });
+            const redraws = component.editReply.mock.calls.filter(([options]) => options.embeds);
+            expect(redraws).toHaveLength(0);
+        });
+
+        it('logs an error when the buttons cannot be removed', async () => {
             const loggerSpy = vi.spyOn(mockLogger, 'error').mockImplementation(() => {});
             const editError = new Error('Failed to edit');
-            mockMessage.edit = vi.fn<() => Promise<any>>().mockRejectedValue(editError);
+            mockInteraction.editReply.mockRejectedValue(editError);
 
             await openPanel(mockMessage);
 
@@ -1266,7 +1319,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1349,7 +1401,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1427,7 +1478,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1565,7 +1615,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1629,7 +1678,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1674,7 +1722,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1721,7 +1768,6 @@ describe('server_status command', () => {
                     }),
                 }),
                 components: [],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             setupCollector(nonManageInteraction, testMockMessage);
@@ -1747,7 +1793,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);
@@ -1807,7 +1852,6 @@ describe('server_status command', () => {
                         ],
                     },
                 ],
-                edit: vi.fn<() => Promise<undefined>>().mockResolvedValue(undefined),
             } as unknown as Message;
 
             await openPanel(testMockMessage);

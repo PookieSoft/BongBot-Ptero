@@ -83,6 +83,12 @@ Rules:
 - A PR that changes behaviour without a `refactor:` commit for each cycle will be rejected.
 - Negative paths must be explicitly tested. If a branch is unreachable, ask "why". If it is truly unreachable, remove it.
 
+### Final pass: remove verbosity
+
+After complete, validate all code with a sub agent for verbose logic, and refactor away any verbosity as a final pass to ensure minimal code is the final output.
+
+The sub agent gives an unbiased review, because it starts with a fresh context and has this one task.
+
 ## Build and Development Commands
 
 ```bash
@@ -110,7 +116,7 @@ npx vitest
 
 ### Entry Point and Bot Lifecycle
 
-`src/standalone.ts` starts the standalone bot by calling bongbot-core's `startWithFunctions` with the repo owner and name, `buildCommands`, and the extra command functions to wire up (`setupCollector`). Core handles config validation, logging, command registration, the `interactionCreate` and `clientReady` handlers, and login.
+`src/standalone.ts` starts the standalone bot by calling bongbot-core's `startWithFunctions` with the repo owner and name, `buildCommands`, and the extra command functions to wire up (`setupCollector`). Core handles config validation, logging, command registration, the `interactionCreate` and `clientReady` handlers, and login. On `SIGINT` or `SIGTERM`, `standalone.ts` closes the `pterodactyl` command, disconnects and exits.
 
 `src/index.ts` is the package entry for composite bots. It exports the `pterodactyl` master command.
 
@@ -122,6 +128,7 @@ Every command exports:
 - `execute(interaction, bot)`: Main handler for slash commands
 - `fullDesc`: Object with `description` and `options` for the help command
 - `setupCollector(interaction, message)` (optional): Sets up button/select collectors
+- `close()` (optional): Releases what the command holds. The host bot calls it on shutdown, before disconnecting
 
 Commands are registered in `src/commands/build_commands.ts`, which passes them to bongbot-core's `commandBuilder`. Add new commands to the array there.
 

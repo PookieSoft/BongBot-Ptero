@@ -85,7 +85,12 @@ export default class ServerStatus {
         }
     }
 
-    async setupCollector(interaction: ChatInputCommandInteraction, message: Message): Promise<void> {
+    /** Adds a function to openPanels that closes this panel and waits until its buttons are gone. */
+    async setupCollector(
+        interaction: ChatInputCommandInteraction,
+        message: Message,
+        openPanels: Set<() => Promise<void>>
+    ): Promise<void> {
         if (!('manage' === interaction.options.getSubcommand())) {
             return;
         }
@@ -137,13 +142,17 @@ export default class ServerStatus {
             }
         });
 
-        collector.on('end', () => {
+        const closePanel = async () => {
+            openPanels.delete(closePanel);
+            this.cancelled = true;
             this.stateManager.flushState();
-            message.edit({ components: [] }).catch((error) => {
+            // The panel is ephemeral, so Discord only accepts edits made through its interaction
+            await interaction.editReply({ message, components: [] }).catch((error) => {
                 this._logger.error(error, interaction);
             });
-            this.cancelled = true;
-        });
+        };
+        openPanels.add(closePanel);
+        collector.on('end', closePanel);
     }
 
     private findOwnServer(
@@ -266,6 +275,7 @@ export default class ServerStatus {
         description: string,
         disabled: boolean = false
     ): Promise<void> {
+        if (this.cancelled) return;
         const servers = this.stateManager.managedServers();
         const resources = this.stateManager.currentResources();
         await componentInteraction.editReply({
@@ -319,6 +329,7 @@ export default class ServerStatus {
                 return;
             }
             const { servers, resources } = await this.collectServerInfo(dbServer.serverUrl, dbServer.apiKey);
+            if (this.cancelled) return;
 
             const embed = buildServerStatusEmbed(
                 servers,

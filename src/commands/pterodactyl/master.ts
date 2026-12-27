@@ -8,6 +8,7 @@ import DatabasePool from '../../services/database_pool.js';
 import { StateManager } from './shared/state_manager.js';
 import { Caller, LOGGER } from '@pookiesoft/bongbot-core';
 
+const openPanels = new Set<() => Promise<void>>();
 const stateManagers = new WeakMap<ChatInputCommandInteraction, StateManager>();
 
 function stateManagerFor(interaction: ChatInputCommandInteraction): StateManager {
@@ -18,6 +19,11 @@ function stateManagerFor(interaction: ChatInputCommandInteraction): StateManager
     const manager = new StateManager();
     stateManagers.set(interaction, manager);
     return manager;
+}
+
+function serverStatusFor(interaction: ChatInputCommandInteraction): ServerStatus {
+    const db = DatabasePool.getInstance().getConnection();
+    return new ServerStatus(db, new Caller(), LOGGER.default, stateManagerFor(interaction));
 }
 
 export default {
@@ -86,9 +92,7 @@ export default {
             case 'list':
                 return await new ListServers(db).execute(interaction);
             case 'manage':
-                return await new ServerStatus(db, caller, LOGGER.default, stateManagerFor(interaction)).execute(
-                    interaction
-                );
+                return await serverStatusFor(interaction).execute(interaction);
             case 'update':
                 return await new UpdateServer(db, caller).execute(interaction);
             case 'remove':
@@ -102,12 +106,13 @@ export default {
     },
 
     setupCollector: (interaction: ChatInputCommandInteraction, message: Message) => {
-        return new ServerStatus(
-            DatabasePool.getInstance().getConnection(),
-            new Caller(),
-            LOGGER.default,
-            stateManagerFor(interaction)
-        ).setupCollector(interaction, message);
+        return serverStatusFor(interaction).setupCollector(interaction, message, openPanels);
+    },
+
+    /** The host bot calls this on shutdown. Waits until the buttons are gone from every open panel. */
+    async close(): Promise<void> {
+        await Promise.all([...openPanels].map((closePanel) => closePanel()));
+        DatabasePool.getInstance().closeAll();
     },
 
     fullDesc: {
