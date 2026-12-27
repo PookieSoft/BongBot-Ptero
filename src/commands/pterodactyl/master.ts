@@ -6,11 +6,12 @@ import UpdateServer from './update_server.js';
 import RemoveServer from './remove_server.js';
 import DatabasePool from '../../services/database_pool.js';
 import { StateManager } from './shared/state_manager.js';
-import { Caller, LOGGER } from '@pookiesoft/bongbot-core';
+import { Caller, LOGGER, onShutdown } from '@pookiesoft/bongbot-core';
 
 const openPanels = new Set<() => Promise<void>>();
 /** A panel is drawn by execute and then given its collector by setupCollector. */
 const panels = new WeakMap<ChatInputCommandInteraction, ServerStatus>();
+let closesOnShutdown = false;
 
 export default {
     msgFlag: MessageFlags.Ephemeral,
@@ -69,6 +70,7 @@ export default {
 
     // TODO: [SECURITY 2.1] Add per-user cooldown check before executing subcommands
     async execute(interaction: ChatInputCommandInteraction) {
+        closeOnShutdown();
         const subcommand = interaction.options.getSubcommand();
         const db = DatabasePool.getInstance().getConnection();
         const caller = new Caller();
@@ -98,11 +100,7 @@ export default {
         return panels.get(interaction)?.setupCollector(interaction, message, openPanels);
     },
 
-    /** The host bot calls this on shutdown. Waits until the buttons are gone from every open panel. */
-    async close(): Promise<void> {
-        await Promise.all([...openPanels].map((closePanel) => closePanel()));
-        DatabasePool.getInstance().closeAll();
-    },
+    close,
 
     fullDesc: {
         description:
@@ -131,3 +129,16 @@ export default {
         ],
     },
 };
+
+/** Waits for the first use, so that importing the command does not add signal handlers to the bot. */
+function closeOnShutdown(): void {
+    if (closesOnShutdown) return;
+    closesOnShutdown = true;
+    onShutdown('the pterodactyl command', close);
+}
+
+/** Waits until the buttons are gone from every open panel, then closes the database. */
+async function close(): Promise<void> {
+    await Promise.all([...openPanels].map((closePanel) => closePanel()));
+    DatabasePool.getInstance().closeAll();
+}
