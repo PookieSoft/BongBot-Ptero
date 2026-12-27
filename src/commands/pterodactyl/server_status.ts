@@ -33,23 +33,14 @@ export default class ServerStatus {
     private caller: Caller;
     private _logger: Logger;
     private stateManager: StateManager;
-    private openPanels: Set<() => Promise<void>>;
 
     private cancelled: boolean = false;
 
-    /** Each open panel adds a function to openPanels that closes it and waits until its buttons are gone. */
-    constructor(
-        db: Database,
-        caller: Caller,
-        _logger: Logger,
-        stateManager: StateManager,
-        openPanels: Set<() => Promise<void>>
-    ) {
+    constructor(db: Database, caller: Caller, _logger: Logger, stateManager: StateManager) {
         this.db = db;
         this.caller = caller;
         this._logger = _logger;
         this.stateManager = stateManager;
-        this.openPanels = openPanels;
     }
 
     async execute(interaction: ChatInputCommandInteraction) {
@@ -94,7 +85,12 @@ export default class ServerStatus {
         }
     }
 
-    async setupCollector(interaction: ChatInputCommandInteraction, message: Message): Promise<void> {
+    /** Adds a function to openPanels that closes this panel and waits until its buttons are gone. */
+    async setupCollector(
+        interaction: ChatInputCommandInteraction,
+        message: Message,
+        openPanels: Set<() => Promise<void>>
+    ): Promise<void> {
         if (!('manage' === interaction.options.getSubcommand())) {
             return;
         }
@@ -147,7 +143,7 @@ export default class ServerStatus {
         });
 
         const closePanel = async () => {
-            this.openPanels.delete(closePanel);
+            openPanels.delete(closePanel);
             this.cancelled = true;
             this.stateManager.flushState();
             // The panel is ephemeral, so Discord only accepts edits made through its interaction
@@ -155,7 +151,7 @@ export default class ServerStatus {
                 this._logger.error(error, interaction);
             });
         };
-        this.openPanels.add(closePanel);
+        openPanels.add(closePanel);
         collector.on('end', closePanel);
     }
 

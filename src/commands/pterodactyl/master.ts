@@ -23,7 +23,7 @@ function stateManagerFor(interaction: ChatInputCommandInteraction): StateManager
 
 function serverStatusFor(interaction: ChatInputCommandInteraction): ServerStatus {
     const db = DatabasePool.getInstance().getConnection();
-    return new ServerStatus(db, new Caller(), LOGGER.default, stateManagerFor(interaction), openPanels);
+    return new ServerStatus(db, new Caller(), LOGGER.default, stateManagerFor(interaction));
 }
 
 export default {
@@ -106,7 +106,7 @@ export default {
     },
 
     setupCollector: (interaction: ChatInputCommandInteraction, message: Message) => {
-        return serverStatusFor(interaction).setupCollector(interaction, message);
+        return serverStatusFor(interaction).setupCollector(interaction, message, openPanels);
     },
 
     /** The host bot calls this on shutdown. Waits until the buttons are gone from every open panel. */

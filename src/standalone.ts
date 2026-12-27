@@ -14,11 +14,7 @@ const bot: ExtendedClient = await startWithFunctions(GITHUB_REPO_OWNER, GITHUB_R
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, stop);
 
 async function stop(): Promise<void> {
-    await pterodactyl.close().catch(logError);
-    await bot.destroy().catch(logError);
+    await pterodactyl.close().catch((error) => bot.logger.error(error));
+    await bot.destroy().catch((error) => bot.logger.error(error));
     process.exit(0);
-}
-
-function logError(error: Error): void {
-    bot.logger.error(error);
 }

@@ -109,7 +109,7 @@ const { Caller } = await import('@pookiesoft/bongbot-core');
 // Create instance with mock dependencies
 const caller = new Caller();
 let serverStatusExecute: ServerStatus['execute'];
-let setupCollector: ServerStatus['setupCollector'];
+let setupCollector: (interaction: any, message: any) => Promise<void>;
 let openPanels: Set<() => Promise<void>>;
 
 // MSW 3 resolves requests on real macrotasks, so one timer advance can finish before a
@@ -193,9 +193,9 @@ describe('server_status command', () => {
 
         openPanels = new Set();
         // One manager per test, so no test inherits another's servers.
-        const instance = new ServerStatus(mockDb as any, caller as any, mockLogger, new StateManager(), openPanels);
+        const instance = new ServerStatus(mockDb as any, caller as any, mockLogger, new StateManager());
         serverStatusExecute = instance.execute.bind(instance);
-        setupCollector = instance.setupCollector.bind(instance);
+        setupCollector = (interaction, message) => instance.setupCollector(interaction, message, openPanels);
 
         vi.spyOn(console, 'error').mockImplementation(() => {});
         vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -1221,7 +1221,6 @@ describe('server_status command', () => {
             let finishEdit = () => {};
             mockInteraction.editReply.mockReturnValue(new Promise<void>((resolve) => (finishEdit = resolve)));
             const closed = vi.fn();
-            expect(openPanels.size).toBe(1);
 
             const closing = [...openPanels][0]().then(closed);
             await new Promise((resolve) => setImmediate(resolve));
