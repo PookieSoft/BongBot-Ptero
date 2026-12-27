@@ -266,7 +266,8 @@ Each key takes about 2 µs to decrypt, so caching keys or decrypting them asynch
 The host bot owns shutdown. A host is the program that starts the bot: `standalone.ts` here, or a composite bot such as BongBot. The `pterodactyl` command has a `close()` method for the host to call.
 
 - **What `close()` does**: stops every open manage panel, removes its buttons and then closes the database. Calling it again is safe.
-- **Order**: call it before disconnecting, because messages cannot be edited afterwards.
+- **Order**: call it before disconnecting, so the bot finishes its work while it is still online.
+- **Removing buttons**: panels are ephemeral, so they are edited through the interaction that opened them. Discord answers "Unknown Message" to a normal message edit.
 - **Signals**: only `standalone.ts` listens for `SIGINT` and `SIGTERM`. The package never does, so it cannot compete with its host's handlers.
 - **Failures**: if a step fails, the standalone bot logs the error, continues with the next step and exits.
 - **No time limit**: `close()` waits for Discord to accept the message edits. Docker ends the process after 10 seconds by default if that takes too long.

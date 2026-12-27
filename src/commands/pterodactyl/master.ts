@@ -109,7 +109,7 @@ export default {
         return serverStatusFor(interaction).setupCollector(interaction, message);
     },
 
-    /** Call this before disconnecting from Discord, because closing a panel edits its message. */
+    /** The host bot calls this on shutdown. Waits until the buttons are gone from every open panel. */
     async close(): Promise<void> {
         await Promise.all([...openPanels].map((closePanel) => closePanel()));
         DatabasePool.getInstance().closeAll();
