@@ -102,7 +102,7 @@ function requestFailure(error: unknown): RequestFailure {
     return { failure: error instanceof TypeError ? 'network' : 'unknown' };
 }
 
-function buildHeaders(apiKey: string): { [key: string]: string } {
+export function buildHeaders(apiKey: string): { [key: string]: string } {
     return {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
