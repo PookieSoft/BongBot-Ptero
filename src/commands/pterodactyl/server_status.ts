@@ -11,6 +11,7 @@ import {
     PterodactylServer,
     ResourceReading,
 } from './shared/pterodactyl_api.js';
+import { openServerSocket } from './shared/server_socket.js';
 import { buildServerStatusEmbed } from './shared/server_status_embed.js';
 import { buildServerControlComponents, disableAllComponents } from './shared/server_control_components.js';
 import { controlValue, parseComponentInteraction } from './shared/component_id.js';
@@ -222,9 +223,34 @@ export default class ServerStatus {
         }
     }
 
+    /** Opens a websocket for each commanded server. Returns the identifiers of those reporting over one, kept up to date. */
+    private followServers(dbServer: StoredPterodactylServer): Set<string> {
+        const followed = new Set<string>();
+        const { signal } = new AbortController();
+        void mapInBatches(this.stateManager.unfinishedServers(), async (server) => {
+            const { identifier } = server.attributes;
+            try {
+                await openServerSocket(
+                    this.caller,
+                    identifier,
+                    dbServer.serverUrl,
+                    dbServer.apiKey,
+                    signal,
+                    (reading) => {
+                        followed.add(identifier);
+                        this.stateManager.observe(server, reading);
+                    }
+                );
+            } catch (error) {
+                this._logger.debug(`No websocket for ${identifier}, so polling it: ${(error as Error).message}`);
+            }
+        });
+        return followed;
+    }
+
     /**
-     * Reads one unfinished server at a time, so the request rate stays the same however many are watched.
-     * Renders every change it sees, until each commanded server completes or is lost, or the deadline passes.
+     * Polls the servers that no websocket is reporting on, one at a time, so the request rate stays the same
+     * however many are watched. Renders every change it sees, until each commanded server completes or is lost, or the deadline passes.
      */
     private async pollUntilComplete(
         componentInteraction: ButtonInteraction | StringSelectMenuInteraction,
@@ -233,15 +259,18 @@ export default class ServerStatus {
     ): Promise<void> {
         const deadline = Date.now() + ACTION_TIMEOUT_MS;
         const servers = this.stateManager.targets(context.identifier);
+        const followed = this.followServers(dbServer);
         let turn = 0;
         let lastStates: string[] = [];
         let lastDescription = '';
 
         while (!this.cancelled) {
             let waitMs = ACTION_POLL_INTERVAL_MS;
-            const unfinished = this.stateManager.unfinishedServers();
-            if (unfinished.length > 0 && Date.now() < deadline) {
-                waitMs = await this.readServer(dbServer, unfinished[turn++ % unfinished.length]);
+            const unfollowed = this.stateManager
+                .unfinishedServers()
+                .filter(({ attributes }) => !followed.has(attributes.identifier));
+            if (unfollowed.length > 0 && Date.now() < deadline) {
+                waitMs = await this.readServer(dbServer, unfollowed[turn++ % unfollowed.length]);
             }
 
             const progress = this.stateManager.progress();

@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import { createMockInteraction } from '../../utils/command_test_utils.js';
+import { FakeSocket } from '../../mocks/fake_socket.js';
 
 // Set allowed hosts for SSRF bypass
 process.env.PTERODACTYL_ALLOWED_HOSTS = 'panel.example.com';
@@ -171,6 +172,24 @@ function serveServers(names: string[], stateOf: (name: string, read: number) => 
         };
     });
     return reads;
+}
+
+// Call after serveServers. Every server gets a socket, which follow can use to send stats.
+function serveSockets(follow: (name: string, sendState: (state: string) => void, socket: FakeSocket) => void) {
+    const signals: (AbortSignal | undefined)[] = [];
+    const get = vi.mocked(caller.get).getMockImplementation()!;
+    vi.mocked(caller.get).mockImplementation(async (...args) => {
+        const [name, resource] = args[1]!.split('/').slice(4);
+        return resource === 'websocket' ? { data: { token: 'token', socket: name } } : get(...args);
+    });
+    vi.spyOn(caller, 'openWebSocket').mockImplementation(async (name, _headers, signal) => {
+        const socket = new FakeSocket();
+        const usage = { memory_bytes: 0, cpu_absolute: 0, disk_bytes: 0, uptime: 1000 };
+        signals.push(signal);
+        follow(name, (state) => socket.receiveStats({ ...usage, state }), socket);
+        return socket as unknown as WebSocket;
+    });
+    return signals;
 }
 
 describe('server_status command', () => {
@@ -743,7 +762,7 @@ describe('server_status command', () => {
             expect(panels.at(-1).embeds[0].data.description).toBe('✅ Action complete.');
         });
 
-        it('sends at most five requests at once when many servers are read or commanded', async () => {
+        it('sends requests in batches of five when many servers are read, commanded or followed', async () => {
             const names = Array.from({ length: 12 }, (_, index) => `server-${index}`);
             serveServers(names, (_name, read) => (read > 2 ? 'offline' : 'running'));
             const read = vi.mocked(caller.get).getMockImplementation()!;
@@ -762,9 +781,34 @@ describe('server_status command', () => {
 
             await finishAction(collectorCallbacks['collect'](component));
 
-            expect(peaks).toEqual({ get: 5, post: 5 });
+            // Polling runs beside the websocket requests, one server at a time
+            expect(peaks).toEqual({ get: 6, post: 5 });
             expect(post).toHaveBeenCalledTimes(12);
             expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.fields).toHaveLength(12);
+        });
+
+        it('shows what each websocket reports without polling those servers', async () => {
+            const reads = serveServers(['quick', 'slow'], () => 'running');
+            serveSockets((name, sendState) => {
+                setTimeout(() => sendState('stopping'));
+                setTimeout(() => sendState('offline'), name === 'quick' ? 2000 : 5000);
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            const panels = component.editReply.mock.calls.map(([options]) => options).filter(({ embeds }) => embeds);
+            const states = panels.map(({ embeds }) =>
+                embeds[0].data.fields.map((field: any) => field.value.match(/Status:\*\* (\w+)/)[1])
+            );
+            expect(states.slice(-3)).toEqual([
+                ['stopping', 'stopping'],
+                ['offline', 'stopping'],
+                ['offline', 'offline'],
+            ]);
+            // Two reads of each server open the panel and take the baseline, and one more starts the watch
+            expect(reads.length).toBeLessThanOrEqual(5);
         });
 
         it('waits as long as the panel asks before reading again', async () => {
