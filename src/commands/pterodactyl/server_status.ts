@@ -91,9 +91,6 @@ export default class ServerStatus {
         message: Message,
         openPanels: Set<() => Promise<void>>
     ): Promise<void> {
-        if (!('manage' === interaction.options.getSubcommand())) {
-            return;
-        }
         // TODO: [BUGS 4.2 / TECHNICAL_DEBT 3.1] Add idle timeout (e.g. idle: 300000) and extract 600000 to a named constant
         const collector = message.createMessageComponentCollector({ time: 600000 });
 
