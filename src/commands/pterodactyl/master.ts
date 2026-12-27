@@ -70,7 +70,9 @@ export default {
 
     // TODO: [SECURITY 2.1] Add per-user cooldown check before executing subcommands
     async execute(interaction: ChatInputCommandInteraction) {
-        closeOnShutdown();
+        // Waits for the first use, so that importing the command does not add signal handlers to the bot
+        if (!closesOnShutdown) onShutdown('the pterodactyl command', close);
+        closesOnShutdown = true;
         const subcommand = interaction.options.getSubcommand();
         const db = DatabasePool.getInstance().getConnection();
         const caller = new Caller();
@@ -129,13 +131,6 @@ export default {
         ],
     },
 };
-
-/** Waits for the first use, so that importing the command does not add signal handlers to the bot. */
-function closeOnShutdown(): void {
-    if (closesOnShutdown) return;
-    closesOnShutdown = true;
-    onShutdown('the pterodactyl command', close);
-}
 
 /** Waits until the buttons are gone from every open panel, then closes the database. */
 async function close(): Promise<void> {

@@ -162,10 +162,11 @@ describe('pterodactyl master command', () => {
         vi.resetModules();
         mockOnShutdown.mockClear();
         const { default: command } = await import('../../../src/commands/pterodactyl/master.js');
+        const interaction = { options: { getSubcommand: () => 'list' } } as any;
         expect(mockOnShutdown).not.toHaveBeenCalled();
 
-        await command.execute({ options: { getSubcommand: () => 'list' } } as any);
-        await command.execute({ options: { getSubcommand: () => 'list' } } as any);
+        await command.execute(interaction);
+        await command.execute(interaction);
 
         expect(mockOnShutdown).toHaveBeenCalledExactlyOnceWith('the pterodactyl command', command.close);
     });
