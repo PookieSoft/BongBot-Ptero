@@ -160,13 +160,9 @@ export default class ServerStatus {
     }
 
     private getActionMessage(action: ActionType, identifier: string): string {
-        if (action === 'stop') {
-            return identifier === 'all'
-                ? '⏹️ Stopping all servers... Status will update automatically.'
-                : '⏹️ Stopping server... Status will update automatically.';
-        }
-        const actionText = action === 'start' ? '▶️ Starting' : '🔄 Restarting';
-        return `${actionText} server... Status will update automatically.`;
+        const actionText = { start: '▶️ Starting', stop: '⏹️ Stopping', restart: '🔄 Restarting' }[action];
+        const target = identifier === 'all' ? 'all servers' : 'server';
+        return `${actionText} ${target}... Status will update automatically.`;
     }
 
     private async handleServerAction(
