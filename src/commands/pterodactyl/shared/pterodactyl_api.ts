@@ -1,6 +1,8 @@
 import { Caller, HttpError } from '@pookiesoft/bongbot-core';
 
 const MAX_CONCURRENT_REQUESTS = 5;
+/** Updates wait for each status read, so one that hangs must not hold them up for long. */
+const READ_TIMEOUT_MS = 10000;
 /** Used when a rate limited response does not say how long to wait. */
 const DEFAULT_RETRY_AFTER_SECONDS = 5;
 /** A command is reported as failed instead of waiting longer than this. */
@@ -40,7 +42,9 @@ export async function fetchServerResources(
 
     try {
         const headers = buildHeaders(apiKey);
-        const resources = await caller.get(serverUrl, `/api/client/servers/${identifier}/resources`, null, headers);
+        const path = `/api/client/servers/${identifier}/resources`;
+        const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
+        const resources = await caller.get(serverUrl, path, null, headers, 'json', signal);
         return resources ?? { failure: 'unknown' };
     } catch (error) {
         return requestFailure(error);

@@ -285,6 +285,7 @@ After a start, stop or restart, the bot opens one websocket for each commanded s
 - **Known gap**: a socket that has reported and then goes silent without closing is not polled. The panel keeps its last reading until the 60 seconds end.
 - **Late polls**: the panel repeats a polled reading for up to 20 seconds. If a websocket starts reporting while a poll is under way, the bot ignores the poll's answer.
 - **Limited polls**: a 429 pauses polling only. Websocket updates still appear.
+- **Hanging polls**: updates wait for each status read, so a read gives up after 10 seconds, counts as failed and is tried again.
 - **Discord edits**: the bot checks for changes every 0.5 seconds and shows them in one edit, however many servers changed.
 - **Requests**: each socket needs a token from the panel, requested five at a time. Pterodactyl 1.12.0 allows five tokens a minute for each server, shared by all of its users. Going over that means polling.
 - **Origin**: a server's node accepts connections only from its panel's address, so the bot sends the registered panel URL as `Origin`. If that differs from the address set in Wings, the node refuses and the bot polls.
