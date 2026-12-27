@@ -146,22 +146,16 @@ export default class ServerStatus {
             }
         });
 
-        const closed = new Promise<void>((resolve) => {
-            collector.on('end', async () => {
-                this.cancelled = true;
-                this.stateManager.flushState();
-                await message.edit({ components: [] }).catch((error) => {
-                    this._logger.error(error, interaction);
-                });
-                this.openPanels.delete(closePanel);
-                resolve();
+        const closePanel = async () => {
+            this.openPanels.delete(closePanel);
+            this.cancelled = true;
+            this.stateManager.flushState();
+            await message.edit({ components: [] }).catch((error) => {
+                this._logger.error(error, interaction);
             });
-        });
-        const closePanel = () => {
-            collector.stop();
-            return closed;
         };
         this.openPanels.add(closePanel);
+        collector.on('end', closePanel);
     }
 
     private findOwnServer(

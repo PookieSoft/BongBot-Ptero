@@ -1220,7 +1220,6 @@ describe('server_status command', () => {
 
         it('lets a shutdown close the panel and wait until its buttons are gone', async () => {
             await openPanel(mockMessage);
-            mockMessage.createMessageComponentCollector().stop = vi.fn(() => collectorCallbacks['end']());
             let finishEdit = () => {};
             mockMessage.edit.mockReturnValue(new Promise<void>((resolve) => (finishEdit = resolve)));
             const closed = vi.fn();
