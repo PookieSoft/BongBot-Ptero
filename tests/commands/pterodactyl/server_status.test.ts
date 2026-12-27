@@ -842,6 +842,24 @@ describe('server_status command', () => {
             expect(renderedStates(component).map(({ state }) => state)).toEqual(['running', 'offline']);
         });
 
+        it('keeps showing websocket updates while the panel limits polling', async () => {
+            serveServers(['limited', 'live'], (_name, read) => {
+                if (read > 2) throw new MockHttpError(429, 'Network response was not ok', 30);
+                return 'running';
+            });
+            const start = Date.now();
+            serveSockets((name, sendState) => {
+                setTimeout(() => sendState('offline'), name === 'live' ? 3000 : 20000);
+            });
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:all:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(component.editReply.mock.calls.at(-1)?.[0].embeds[0].data.description).toBe('✅ Action complete.');
+            expect(Date.now() - start).toBeLessThan(22000);
+        });
+
         it('waits as long as the panel asks before reading again', async () => {
             const reads = serveServers(['busy'], (_name, read) => {
                 if (read === 3) throw new MockHttpError(429, 'Network response was not ok', 20);

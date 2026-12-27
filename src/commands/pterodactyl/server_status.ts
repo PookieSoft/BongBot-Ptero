@@ -262,16 +262,16 @@ export default class ServerStatus {
         const servers = this.stateManager.targets(context.identifier);
         const followed = this.followServers(dbServer);
         let turn = 0;
+        let nextPollAt = 0;
         let lastStates: string[] = [];
         let lastDescription = '';
 
         while (!this.cancelled) {
-            let waitMs = ACTION_POLL_INTERVAL_MS;
             const unfollowed = this.stateManager
                 .unfinishedServers()
                 .filter(({ attributes }) => !followed.has(attributes.identifier));
-            if (unfollowed.length > 0 && Date.now() < deadline) {
-                waitMs = await this.readServer(dbServer, unfollowed[turn++ % unfollowed.length], followed);
+            if (unfollowed.length > 0 && Date.now() >= nextPollAt && Date.now() < deadline) {
+                nextPollAt = await this.readServer(dbServer, unfollowed[turn++ % unfollowed.length], followed);
             }
 
             const progress = this.stateManager.progress();
@@ -291,7 +291,7 @@ export default class ServerStatus {
             }
 
             if (!pending) return;
-            await delay(Math.min(waitMs, deadline - Date.now()));
+            await delay(Math.min(ACTION_POLL_INTERVAL_MS, deadline - Date.now()));
         }
     }
 
@@ -311,7 +311,7 @@ export default class ServerStatus {
         });
     }
 
-    /** Returns how long to wait before the next read, which is longer if the panel is limiting requests. */
+    /** Returns the earliest time for the next read, which is later if the panel is limiting requests. */
     private async readServer(
         dbServer: StoredPterodactylServer,
         server: PterodactylServer,
@@ -322,7 +322,7 @@ export default class ServerStatus {
         // The panel can repeat a reading for 20 seconds, so one from the websocket is newer
         if (!followed.has(identifier)) this.stateManager.observe(server, reading);
         const retryAfterSeconds = 'failure' in reading ? (reading.retryAfterSeconds ?? 0) : 0;
-        return Math.max(ACTION_POLL_INTERVAL_MS, retryAfterSeconds * 1000);
+        return Date.now() + retryAfterSeconds * 1000;
     }
 
     private async baselineServers(dbServer: StoredPterodactylServer, identifier: string): Promise<void> {
