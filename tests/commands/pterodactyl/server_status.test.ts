@@ -826,6 +826,22 @@ describe('server_status command', () => {
             expect(reads.at(-1)!.at - reads[0].at).toBeGreaterThanOrEqual(2000);
         });
 
+        it('keeps the websocket reading when an older poll answers after it', async () => {
+            serveServers(['busy'], (_name, read) => {
+                // The first poll starts before the websocket connects
+                if (read > 3) sendBusyState('offline');
+                return 'running';
+            });
+            let sendBusyState = (_state: string) => {};
+            serveSockets((_name, sendState) => (sendBusyState = sendState));
+            await openPanel(mockMessage);
+            const component = { ...actionInteraction('stop'), customId: 'server_control:1:busy:stop' };
+
+            await finishAction(collectorCallbacks['collect'](component));
+
+            expect(renderedStates(component).map(({ state }) => state)).toEqual(['running', 'offline']);
+        });
+
         it('waits as long as the panel asks before reading again', async () => {
             const reads = serveServers(['busy'], (_name, read) => {
                 if (read === 3) throw new MockHttpError(429, 'Network response was not ok', 20);

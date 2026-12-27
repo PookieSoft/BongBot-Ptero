@@ -271,7 +271,7 @@ export default class ServerStatus {
                 .unfinishedServers()
                 .filter(({ attributes }) => !followed.has(attributes.identifier));
             if (unfollowed.length > 0 && Date.now() < deadline) {
-                waitMs = await this.readServer(dbServer, unfollowed[turn++ % unfollowed.length]);
+                waitMs = await this.readServer(dbServer, unfollowed[turn++ % unfollowed.length], followed);
             }
 
             const progress = this.stateManager.progress();
@@ -312,10 +312,15 @@ export default class ServerStatus {
     }
 
     /** Returns how long to wait before the next read, which is longer if the panel is limiting requests. */
-    private async readServer(dbServer: StoredPterodactylServer, server: PterodactylServer): Promise<number> {
+    private async readServer(
+        dbServer: StoredPterodactylServer,
+        server: PterodactylServer,
+        followed: Set<string>
+    ): Promise<number> {
         const { identifier } = server.attributes;
         const reading = await fetchServerResources(this.caller, identifier, dbServer.serverUrl, dbServer.apiKey);
-        this.stateManager.observe(server, reading);
+        // The panel can repeat a reading for 20 seconds, so one from the websocket is newer
+        if (!followed.has(identifier)) this.stateManager.observe(server, reading);
         const retryAfterSeconds = 'failure' in reading ? (reading.retryAfterSeconds ?? 0) : 0;
         return Math.max(ACTION_POLL_INTERVAL_MS, retryAfterSeconds * 1000);
     }
